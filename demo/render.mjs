@@ -13,7 +13,7 @@ const REPO = resolve(here, "..");
 const require = createRequire(join(REPO, "extension/package.json"));
 const puppeteer = require("puppeteer-core");
 const OUT = process.env.OUT_DIR || join(REPO, "docs/images");
-const DEMO_DIR = process.env.DEMO_DIR || "/home/het";
+const DEMO_DIR = process.env.DEMO_DIR || (process.platform === "linux" ? "/home/het" : join(tmpdir(), "het"));
 
 rmSync(DEMO_DIR, { recursive: true, force: true });
 const raw = execFileSync("sh", [join(here, "demo.sh")], {
@@ -65,7 +65,7 @@ for (const { cmd, out } of steps) {
 
 const tmp = mkdtempSync(join(tmpdir(), "cg-render-"));
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
+  executablePath: process.env.CHROME_PATH || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome"),
   headless: "new",
   args: process.getuid?.() === 0 ? ["--no-sandbox"] : [],
 });

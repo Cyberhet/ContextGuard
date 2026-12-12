@@ -19,7 +19,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const EXT = resolve(here, "../..");
 const REPO = resolve(EXT, "..");
 const ID = "pcddkglefpnaafjfaefcdonbalfebecf"; // fixed by the "key" in manifest.json
-const CHROME = process.env.CHROME_PATH || "/usr/bin/google-chrome";
+const CHROME =
+  process.env.CHROME_PATH ||
+  (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const SHOTS = process.env.SCREENSHOT_DIR || join(REPO, "docs/images");
 const cgBin = [join(REPO, "target/release/cg"), join(REPO, "target/debug/cg")].find(existsSync);
 if (!cgBin) throw new Error("build cg first: cargo build");
@@ -65,7 +67,8 @@ cg("native", "install", "--extension-id", ID);
 // Chrome looks for host manifests in <user-data-dir>/NativeMessagingHosts as well.
 const profile = join(tmp, "chrome-profile");
 mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
-copyFileSync(join(tmp, ".config/google-chrome/NativeMessagingHosts/com.contextguard.host.json"), join(profile, "NativeMessagingHosts/com.contextguard.host.json"));
+const hostDir = process.platform === "darwin" ? "Library/Application Support/Google/Chrome/NativeMessagingHosts" : ".config/google-chrome/NativeMessagingHosts";
+copyFileSync(join(tmp, hostDir, "com.contextguard.host.json"), join(profile, "NativeMessagingHosts/com.contextguard.host.json"));
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
