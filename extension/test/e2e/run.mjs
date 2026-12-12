@@ -73,7 +73,10 @@ copyFileSync(join(tmp, hostDir, "com.contextguard.host.json"), join(profile, "Na
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: "new",
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, `--user-data-dir=${profile}`, ...(process.getuid?.() === 0 || process.env.CI ? ["--no-sandbox"] : [])],
+  // Google Chrome (unlike Chromium) ignores --load-extension, so load over CDP, which needs a pipe.
+  pipe: true,
+  enableExtensions: [EXT],
+  args: [`--user-data-dir=${profile}`, ...(process.getuid?.() === 0 || process.env.CI ? ["--no-sandbox"] : [])],
   env,
 });
 try {
