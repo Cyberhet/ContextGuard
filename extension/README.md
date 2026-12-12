@@ -17,3 +17,9 @@ access to `https://claude.ai/*` and `https://chatgpt.com/*` only (to read the ta
 and show the banner). No `tabs`, no `<all_urls>`, no remote code.
 
 The extension makes no security decisions. Everything it shows comes from the Rust host.
+
+## Disclaimer
+
+ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
+of their respective owners and are named only to describe compatibility.

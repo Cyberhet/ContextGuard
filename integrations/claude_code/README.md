@@ -21,9 +21,17 @@ It also adds `/contextguard:status`.
 
 ## What it does not do
 
+- It only adds checks. It never approves a tool call or overrides Claude Code's own
+  permission prompts, and it does not read or use your Claude login.
 - It parses the Bash command line on a best-effort basis. A command that hides
   `git push` inside a script or alias is not seen by this hook. The Git hooks
   (`cg git install-hooks`) still apply to such pushes, unless `--no-verify` is used.
 - It is not a sandbox. Claude Code can still run other programs.
 - Tested by feeding documented hook JSON to `cg agent-hook claude-code` in the test
   suite. It has not been exercised inside a live Claude Code session in CI.
+
+## Disclaimer
+
+ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
+of their respective owners and are named only to describe compatibility.

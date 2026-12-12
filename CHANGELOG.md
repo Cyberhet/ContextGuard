@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Demo videos for the Claude Code plugin and the browser extension.
+- Added a non-affiliation disclaimer and the repository's clone URL to the docs.
+
 ## 0.1.0 – 2026-12-12
 
 First public version.

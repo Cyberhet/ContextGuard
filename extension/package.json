@@ -8,7 +8,7 @@
     "package": "npm run build && zip -r contextguard-extension.zip manifest.json dist popup",
     "e2e": "tsc -p . && node test/e2e/run.mjs"
   },
-  "license": "ISC",
+  "license": "Apache-2.0",
   "devDependencies": {
     "@types/chrome": "^0.3.10",
     "puppeteer-core": "^26.1.0",

@@ -31,6 +31,10 @@ Both use a simulated `gh` so the account switch can be shown on one machine.
 > independent security review. Read [Known limitations](#known-limitations)
 > before relying on it.
 
+> **Disclaimer:** ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+> endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
+> of their respective owners and are named only to describe compatibility.
+
 ---
 
 ## What's in the box
@@ -119,7 +123,7 @@ Requirements: Rust (stable, 1.89+), Git, [GitHub CLI](https://cli.github.com) si
 with `gh auth login`. For the extension: Node 18+ and Chrome or Chromium.
 
 ```bash
-git clone <this repo> ContextGuard && cd ContextGuard
+git clone https://github.com/Cyberhet/ContextGuard.git && cd ContextGuard
 cargo install --path apps/cli          # installs `cg` into ~/.cargo/bin
 cg --help
 ```
@@ -306,6 +310,10 @@ docs/                 architecture, threat model, protocol, images
 
 [Apache-2.0](LICENSE). Chosen because it is a widely used permissive license that includes
 an explicit patent grant, which matters for security tooling that companies may adopt.
+
+ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
+of their respective owners and are named only to describe compatibility.
 
 Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities
 privately as described in [SECURITY.md](SECURITY.md).
