@@ -16,7 +16,11 @@ const OUT = process.env.OUT_DIR || join(REPO, "docs/images");
 const DEMO_DIR = process.env.DEMO_DIR || (process.platform === "linux" ? "/home/het" : join(tmpdir(), "het"));
 
 rmSync(DEMO_DIR, { recursive: true, force: true });
-const raw = execFileSync("sh", [join(here, "demo.sh")], {
+const SCRIPT = process.env.DEMO_SCRIPT || "demo.sh";
+const NAME = process.env.OUT_NAME || "demo";
+const TITLE = process.env.DEMO_TITLE || "ContextGuard — wrong GitHub account, push blocked";
+const CAPTION = process.env.DEMO_CAPTION || `Recorded with demo/${SCRIPT} · GitHub CLI simulated for the recording`;
+const raw = execFileSync("sh", [join(here, SCRIPT)], {
   env: { ...process.env, CLICOLOR_FORCE: "1", DEMO_DIR, DEMO_PAUSE: "0" },
   encoding: "utf8",
 });
@@ -47,10 +51,10 @@ const page_html = (body) => `<!doctype html><html><head><style>
   .win{width:1180px;height:640px;background:#0d1117;border:1px solid #30363d;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden;display:flex;flex-direction:column}
   .bar{height:36px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#161b22;border-bottom:1px solid #30363d;color:#8b949e;font-size:13px}
   .dot{width:12px;height:12px;border-radius:50%}
-  .term{flex:1;padding:14px 18px;font:15px/1.5 "DejaVu Sans Mono",Menlo,monospace;color:#e6edf3;white-space:pre;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+  .term{flex:1;padding:14px 18px;font:15px/1.5 "DejaVu Sans Mono",Menlo,monospace;color:#e6edf3;white-space:pre-wrap;word-break:break-word;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
   .p{color:#39c5cf;font-weight:700} .c{font-weight:700} .cur{background:#e6edf3;color:#0d1117}
   .cap{position:absolute;bottom:14px;width:100%;text-align:center;color:#7d8590;font-size:13px}
-</style></head><body><div class="win"><div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span style="margin-left:10px">ContextGuard — wrong GitHub account, push blocked</span></div><div class="term"><div class="inner">${body}</div></div></div><div class="cap">Recorded with demo/demo.sh · GitHub CLI simulated for the recording</div></body></html>`;
+</style></head><body><div class="win"><div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span style="margin-left:10px">${esc(TITLE)}</span></div><div class="term"><div class="inner">${body}</div></div></div><div class="cap">${esc(CAPTION)}</div></body></html>`;
 
 const frames = [];
 let history = "";
@@ -59,7 +63,8 @@ for (const { cmd, out } of steps) {
   for (let i = 0; i <= cmd.length; i += 3) frames.push(history + `<span class="p">$</span> <span class="c">${esc(cmd.slice(0, i))}</span>${cursor}`);
   for (let k = 0; k < 4; k++) frames.push(history + `<span class="p">$</span> <span class="c">${esc(cmd)}</span>${cursor}`);
   history += `<span class="p">$</span> <span class="c">${esc(cmd)}</span>\n${out ? ansi(out) + "\n" : ""}\n`;
-  const hold = cmd.includes("push") ? 75 : cmd.includes("switch") ? 22 : 12;
+  const big = /deny|MISMATCH|blocked/.test(out);
+  const hold = big ? 70 : cmd.includes("switch") ? 22 : 14;
   for (let k = 0; k < hold; k++) frames.push(history + `<span class="p">$</span> ${cursor}`);
 }
 
@@ -79,8 +84,8 @@ for (let i = 0; i < frames.length; i++) {
 await browser.close();
 
 const fps = "15";
-execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", fps, "-i", join(tmp, "f%05d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-vf", "scale=1920:1080", join(OUT, "demo.mp4")]);
-execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", fps, "-i", join(tmp, "f%05d.png"), "-vf", "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none", join(OUT, "demo.gif")]);
-execFileSync("cp", [join(tmp, `f${String(frames.length - 1).padStart(5, "0")}.png`), join(OUT, "demo-blocked-push.png")]);
+execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", fps, "-i", join(tmp, "f%05d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-vf", "scale=1920:1080", join(OUT, `${NAME}.mp4`)]);
+execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", fps, "-i", join(tmp, "f%05d.png"), "-vf", "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none", join(OUT, `${NAME}.gif`)]);
+execFileSync("cp", [join(tmp, `f${String(frames.length - 1).padStart(5, "0")}.png`), join(OUT, process.env.STILL_NAME || `${NAME}-final.png`)]);
 rmSync(tmp, { recursive: true, force: true });
 console.log(`rendered ${frames.length} frames to ${OUT}`);

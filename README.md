@@ -18,6 +18,15 @@ the same AI tools:
 ▶ [25-second demo video](docs/images/demo.mp4) · [GIF](docs/images/demo.gif)
 (recorded from [`demo/demo.sh`](demo/demo.sh) with a simulated GitHub CLI so it is reproducible)
 
+### Demos
+
+| Claude Code plugin | Browser extension |
+|---|---|
+| ![Plugin blocks a wrong-identity push](docs/images/plugin-demo.gif) | ![Extension walkthrough](docs/images/extension-demo.gif) |
+| ▶ [MP4](docs/images/plugin-demo.mp4) · the real `PreToolUse` hook and `cg`, fed Claude Code's documented hook JSON ([`demo/plugin-demo.sh`](demo/plugin-demo.sh)). Not a recording of a live Claude session. | ▶ [MP4](docs/images/extension-demo.mp4) · the real extension and native host in headless Chrome ([`extension/test/e2e/video.mjs`](extension/test/e2e/video.mjs)). claude.ai is a local stand-in page. |
+
+Both use a simulated `gh` so the account switch can be shown on one machine.
+
 > **Status: v0.1, early.** It works and is tested, but it has not had an
 > independent security review. Read [Known limitations](#known-limitations)
 > before relying on it.
@@ -34,9 +43,13 @@ the same AI tools:
 | Browser extension (Chromium MV3) | Popup dashboard, chat organizer, security panel, in-page conflict banner on claude.ai / chatgpt.com | Working against the real native host in headless Chrome; **not yet tested on the live claude.ai / chatgpt.com sites** |
 | Instruction generator | Writes `CLAUDE.md`, `AGENTS.md` or `CONTEXTGUARD.md` from verified workspace data, with a diff preview | Working, tested |
 
-| Popup | Chat organizer | Conflict banner |
+| Popup | Chat organizer | Security panel |
 |---|---|---|
-| ![](docs/images/popup-dashboard.png) | ![](docs/images/popup-chats.png) | ![](docs/images/banner-conflict.png) |
+| ![](docs/images/popup-dashboard.png) | ![](docs/images/popup-chats.png) | ![](docs/images/popup-security.png) |
+
+| Conflict banner | After `gh auth switch` |
+|---|---|
+| ![](docs/images/banner-conflict.png) | ![](docs/images/popup-suspended.png) |
 
 The banner screenshot was taken on a local stand-in page served at a claude.ai URL
 during the automated end-to-end test, not on the real site.

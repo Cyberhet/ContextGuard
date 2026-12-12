@@ -111,7 +111,7 @@ try {
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     if (req.url().startsWith("https://claude.ai/")) {
-      req.respond({ status: 200, contentType: "text/html", body: `<!doctype html><title>Kirtan budget planning - Claude</title><body style="margin:0;font-family:system-ui;background:#f5f4ef"><div style="padding:130px 80px;color:#555"><h2 style="color:#333">Stand-in page at https://claude.ai/chat/…</h2><p>The real site is not loaded in this test. The banner comes from the ContextGuard extension.</p></div>` });
+      req.respond({ status: 200, contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><title>Kirtan budget planning - Claude</title><body style="margin:0;font-family:system-ui;background:#f5f4ef"><div style="padding:130px 80px;color:#555"><h2 style="color:#333">Stand-in page at https://claude.ai/chat/…</h2><p>The real site is not loaded in this test. The banner comes from the ContextGuard extension.</p></div>` });
     } else req.continue();
   });
   await page.goto("https://claude.ai/chat/kirtan-budget-1");
