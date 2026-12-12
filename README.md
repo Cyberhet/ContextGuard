@@ -28,8 +28,8 @@ the same AI tools:
 
 | Component | What it does | Status |
 |---|---|---|
-| `cg` CLI (Rust) | Profiles, workspaces, sessions, context, chats, the authorization firewall, audit log | Working, tested on Linux |
-| Git identity guard | `pre-commit` / `pre-push` hooks and a `cg guard -- git push` wrapper | Working, tested on Linux |
+| `cg` CLI (Rust) | Profiles, workspaces, sessions, context, chats, the authorization firewall, audit log | Working, tested on Linux and macOS |
+| Git identity guard | `pre-commit` / `pre-push` hooks and a `cg guard -- git push` wrapper | Working, tested on Linux and macOS |
 | Claude Code plugin | `PreToolUse` hook that denies wrong-identity `git commit/push/pull` and `gh pr create`, and any attempt by the agent to switch accounts | Working; tested with recorded hook input, validated with `claude plugin validate` |
 | Browser extension (Chromium MV3) | Popup dashboard, chat organizer, security panel, in-page conflict banner on claude.ai / chatgpt.com | Working against the real native host in headless Chrome; **not yet tested on the live claude.ai / chatgpt.com sites** |
 | Instruction generator | Writes `CLAUDE.md`, `AGENTS.md` or `CONTEXTGUARD.md` from verified workspace data, with a diff preview | Working, tested |
@@ -235,8 +235,11 @@ GitHub identity identifies an account, not the person at the keyboard.
 - **SSH verification contacts GitHub** (`ssh -T`) on each check.
 - **Identity checks call `gh api user`**, which makes one request to GitHub (typically a
   few hundred milliseconds with the real gh).
-- **macOS is implemented but untested.** All testing so far ran on Linux. Windows builds
-  are not tested and native-host registration on Windows (registry key) is not automated.
+- **macOS has been tested on one machine only:** macOS 27.2.1 on Apple silicon (arm64). The
+  format and lint checks, all 91 Rust tests, the release build, the extension unit tests, the
+  demo script and the end-to-end test in headless Google Chrome 158 passed there. These use a
+  fake `gh`; Intel Macs are untested.
+- **Windows is untested.** Builds are not tested and native-host registration on Windows (registry key) is not automated.
   File permission hardening is Unix-only.
 - **Extension untested on live sites.** URL parsing is unit-tested and the full extension
   ↔ native host path is tested in headless Chrome against a stand-in page.
@@ -269,7 +272,7 @@ dominated by `gh api user`.
 
 ## Roadmap
 
-- Test on macOS and on the live claude.ai / chatgpt.com sites
+- Test on the live claude.ai / chatgpt.com sites
 - Windows native host registration, Windows ACLs
 - Codex CLI hook integration (today: `AGENTS.md` generation only)
 - Optional encryption at rest with the OS keychain

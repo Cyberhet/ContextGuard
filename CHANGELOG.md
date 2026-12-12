@@ -21,5 +21,5 @@ First public version.
 - Reproducible demo script and video renderer.
 
 ### Known limitations
-- Tested on Linux only. macOS paths implemented but untested; Windows untested.
+- Tested on Linux and on one Mac (macOS 27.2.1, arm64). Intel Macs and Windows untested.
 - Extension not yet tested on the live claude.ai / chatgpt.com sites.
