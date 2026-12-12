@@ -1,0 +1,17 @@
+{
+  "description": "ContextGuard Git identity firewall for Bash tool calls",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/pre-bash.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

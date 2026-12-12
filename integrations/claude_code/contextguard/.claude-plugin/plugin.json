@@ -1,0 +1,7 @@
+{
+  "name": "contextguard",
+  "version": "0.1.0",
+  "description": "Blocks git commit/push/pull and PR creation from Claude Code when the GitHub account, Git author, remote or ContextGuard session does not match the workspace owner. Requires the `cg` CLI.",
+  "license": "Apache-2.0",
+  "keywords": ["security", "git", "identity", "github"]
+}

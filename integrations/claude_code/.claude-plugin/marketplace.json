@@ -1,0 +1,11 @@
+{
+  "name": "contextguard-local",
+  "owner": { "name": "ContextGuard contributors" },
+  "plugins": [
+    {
+      "name": "contextguard",
+      "source": "./contextguard",
+      "description": "Git identity firewall for Claude Code, powered by the cg CLI"
+    }
+  ]
+}

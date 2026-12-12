@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ContextGuard</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="logo" aria-hidden="true">◆</span> ContextGuard</div>
+    <span id="status-pill" class="pill">checking…</span>
+  </header>
+
+  <nav>
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="chats">Chats</button>
+    <button class="tab" data-tab="security">Security</button>
+  </nav>
+
+  <main>
+    <section id="dashboard" class="panel">
+      <dl class="facts">
+        <dt>GitHub identity</dt><dd id="d-identity">–</dd>
+        <dt>Profile</dt><dd id="d-profile">–</dd>
+        <dt>Workspace</dt><dd id="d-workspace">–</dd>
+        <dt>Project</dt><dd id="d-project">–</dd>
+        <dt>AI platform</dt><dd id="d-platform">–</dd>
+        <dt>This chat</dt><dd id="d-chat">–</dd>
+      </dl>
+      <div id="findings"></div>
+      <h3>Recent security events</h3>
+      <ul id="events" class="events"><li class="muted">–</li></ul>
+    </section>
+
+    <section id="chats" class="panel hidden">
+      <div class="filters">
+        <select id="filter-project" aria-label="Filter by project"><option value="">All projects</option></select>
+        <label><input type="checkbox" id="filter-unassigned"> Unassigned only</label>
+      </div>
+      <ul id="chat-list" class="chats"><li class="muted">–</li></ul>
+      <p class="hint">Assignments are local to ContextGuard. Conversations on the provider's servers are not moved or renamed.</p>
+    </section>
+
+    <section id="security" class="panel hidden">
+      <ul id="checks" class="checks"></ul>
+      <button id="copy-warning" class="secondary">Copy warning text for the AI</button>
+      <p class="hint">Warnings in the chat are guidance for the model, not enforcement. ContextGuard's Rust core and Git hooks enforce access.</p>
+    </section>
+  </main>
+
+  <p id="error" class="error hidden"></p>
+  <script type="module" src="../dist/popup.js"></script>
+</body>
+</html>

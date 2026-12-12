@@ -1,0 +1,19 @@
+{
+  "name": "contextguard-extension",
+  "version": "0.1.0",
+  "description": "ContextGuard Chromium MV3 extension",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test test/*.test.mjs",
+    "package": "npm run build && zip -r contextguard-extension.zip manifest.json dist popup",
+    "e2e": "tsc -p . && node test/e2e/run.mjs"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "puppeteer-core": "^26.1.0",
+    "typescript": "^5.9.3"
+  },
+  "private": true,
+  "type": "module"
+}

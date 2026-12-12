@@ -1,0 +1,358 @@
+//! Git firewall tests. Real `git commit` / `git push` are run with the hooks
+//! installed, and we check whether the commit or push actually happened.
+
+mod common;
+use common::*;
+use std::io::Write;
+use std::process::Stdio;
+
+fn setup() -> (Env, std::path::PathBuf) {
+    let e = Env::new("git");
+    let (het, _) = e.two_profiles();
+    e.het_repo(&het);
+    e.start_session("Het", "ContextGuard");
+    e.cg_in(&het, &["git", "install-hooks"]);
+    (e, het)
+}
+
+fn commit_count(e: &Env, dir: &std::path::Path) -> usize {
+    let o = e.git(dir, &["rev-list", "--count", "HEAD"]);
+    if !o.status.success() {
+        return 0;
+    }
+    text(&o.stdout).trim().parse().unwrap()
+}
+
+#[test]
+fn correct_identity_commit_succeeds() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.git(&het, &["commit", "-m", "ok"]);
+    assert!(o.status.success(), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 1);
+}
+
+#[test]
+fn wrong_author_commit_is_blocked() {
+    let (e, het) = setup();
+    e.git_ok(&het, &["config", "user.email", "kirtan@example.com"]);
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.git(&het, &["commit", "-m", "should not exist"]);
+    assert!(!o.status.success());
+    assert!(all(&o).contains("Commit author email"));
+    assert_eq!(commit_count(&e, &het), 0, "no commit may be created");
+}
+
+#[test]
+fn env_author_override_is_checked() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e
+        .command("git", &["commit", "-m", "sneaky"], Some(&het))
+        .env("GIT_AUTHOR_EMAIL", "kirtan@example.com")
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn wrong_github_account_commit_is_blocked() {
+    let (e, het) = setup();
+    e.set_login("kirtan-github");
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.git(&het, &["commit", "-m", "x"]);
+    assert!(!o.status.success());
+    assert!(all(&o).contains("GIT IDENTITY MISMATCH"));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn push_check_allows_correct_identity() {
+    let (e, het) = setup();
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert!(o.status.success(), "{}", all(&o));
+}
+
+#[test]
+fn wrong_account_push_is_blocked_and_session_suspended() {
+    let (e, het) = setup();
+    e.set_login("kirtan-github");
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3));
+    let out = all(&o);
+    assert!(out.contains("Expected GitHub account: Cyberhet"));
+    assert!(out.contains("Detected GitHub account: kirtan-github"));
+    assert!(e.state().contains("suspended"));
+}
+
+#[test]
+fn real_push_through_hook_is_blocked() {
+    // Push to a local bare repo: the remote is not the registered one, so the
+    // pre-push hook must refuse, and the bare repo must stay empty.
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    e.git_ok(&het, &["commit", "-m", "c1"]);
+    let bare = e.root.join("bare.git");
+    e.git_ok(&e.root, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    e.git_ok(&het, &["remote", "add", "local", bare.to_str().unwrap()]);
+    let o = e.git(&het, &["push", "local", "main"]);
+    assert!(!o.status.success());
+    assert!(all(&o).contains("Remote"));
+    let refs = e.git_ok(&bare, &["for-each-ref"]);
+    assert!(
+        refs.trim().is_empty(),
+        "push must not reach the remote: {refs}"
+    );
+}
+
+fn run_pre_push(e: &Env, dir: &std::path::Path, url: &str, stdin: &str) -> std::process::Output {
+    let mut c = e
+        .command(
+            env!("CARGO_BIN_EXE_cg"),
+            &["git", "hook", "pre-push", "origin", url],
+            Some(dir),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    c.wait_with_output().unwrap()
+}
+
+fn head(e: &Env, dir: &std::path::Path) -> String {
+    e.git_ok(dir, &["rev-parse", "HEAD"]).trim().to_string()
+}
+
+#[test]
+fn pre_push_hook_allows_registered_remote_and_branch() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    e.git_ok(&het, &["commit", "-m", "c1"]);
+    let sha = head(&e, &het);
+    let z = "0".repeat(40);
+    let o = run_pre_push(
+        &e,
+        &het,
+        "https://github.com/Cyberhet/ContextGuard.git",
+        &format!("refs/heads/main {sha} refs/heads/main {z}\n"),
+    );
+    assert!(o.status.success(), "{}", all(&o));
+}
+
+#[test]
+fn pre_push_hook_blocks_wrong_branch() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    e.git_ok(&het, &["commit", "-m", "c1"]);
+    let sha = head(&e, &het);
+    let z = "0".repeat(40);
+    let o = run_pre_push(
+        &e,
+        &het,
+        "https://github.com/Cyberhet/ContextGuard.git",
+        &format!("refs/heads/main {sha} refs/heads/release {z}\n"),
+    );
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("release not in allowed branches"));
+}
+
+#[test]
+fn pre_push_hook_blocks_commits_by_other_author() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    // Commit with hooks skipped and someone else's email, then try to push it.
+    e.command(
+        "git",
+        &["commit", "--no-verify", "-m", "foreign"],
+        Some(&het),
+    )
+    .env("GIT_AUTHOR_EMAIL", "kirtan@example.com")
+    .output()
+    .unwrap();
+    let sha = head(&e, &het);
+    let z = "0".repeat(40);
+    let o = run_pre_push(
+        &e,
+        &het,
+        "https://github.com/Cyberhet/ContextGuard.git",
+        &format!("refs/heads/main {sha} refs/heads/main {z}\n"),
+    );
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("kirtan@example.com"));
+}
+
+#[test]
+fn wrong_remote_is_blocked() {
+    let (e, het) = setup();
+    e.git_ok(
+        &het,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/kirtan-github/ContextGuard.git",
+        ],
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("not an expected remote"));
+}
+
+#[test]
+fn token_in_remote_url_is_blocked_and_redacted() {
+    let (e, het) = setup();
+    e.git_ok(
+        &het,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://x:ghp_SECRET123@github.com/Cyberhet/ContextGuard.git",
+        ],
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(!all(&o).contains("ghp_SECRET123"));
+    assert!(!std::fs::read_to_string(e.home.join("audit.log"))
+        .unwrap()
+        .contains("ghp_SECRET123"));
+}
+
+#[test]
+fn unknown_credential_helper_is_blocked() {
+    let (e, het) = setup();
+    e.git_ok(&het, &["config", "credential.helper", "store"]);
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("gh auth setup-git"));
+}
+
+#[test]
+fn ssh_remote_checks_key_account() {
+    let (e, het) = setup();
+    e.git_ok(
+        &het,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:Cyberhet/ContextGuard.git",
+        ],
+    );
+    e.fake_ssh("kirtan-github");
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(all(&o).contains("authenticates as kirtan-github"));
+    e.fake_ssh("Cyberhet");
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert!(o.status.success(), "{}", all(&o));
+}
+
+#[test]
+fn unregistered_repo_is_blocked() {
+    let e = Env::new("git-unreg");
+    e.two_profiles();
+    e.start_session("Het", "ContextGuard");
+    let other = e.dir("random-repo");
+    e.git_ok(&other, &["init", "-q"]);
+    let o = e.cg_in(&other, &["git", "check", "--op", "commit"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("not inside any registered workspace"));
+}
+
+#[test]
+fn other_profiles_repo_is_blocked() {
+    let e = Env::new("git-other");
+    let (_het, kir) = e.two_profiles();
+    e.git_ok(&kir, &["init", "-q"]);
+    e.git_ok(&kir, &["config", "user.email", "het@example.com"]);
+    e.start_session("Het", "ContextGuard");
+    let o = e.cg_in(&kir, &["git", "check", "--op", "commit"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("expected kirtan-github, detected Cyberhet"));
+}
+
+#[test]
+fn no_session_blocks_git() {
+    let e = Env::new("git-nosession");
+    let (het, _) = e.two_profiles();
+    e.het_repo(&het);
+    let o = e.cg_in(&het, &["git", "check", "--op", "commit"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(all(&o).contains("no active ContextGuard session"));
+}
+
+#[test]
+fn unconfirmed_session_cannot_push() {
+    let e = Env::new("git-unconfirmed");
+    let (het, _) = e.two_profiles();
+    e.het_repo(&het);
+    e.cg_ok(&[
+        "session",
+        "start",
+        "--workspace",
+        "ContextGuard",
+        "--no-confirm",
+    ]);
+    assert!(e
+        .cg_in(&het, &["git", "check", "--op", "commit"])
+        .status
+        .success());
+    assert_eq!(
+        e.cg_in(&het, &["git", "check", "--op", "push"])
+            .status
+            .code(),
+        Some(3)
+    );
+}
+
+#[test]
+fn guard_wrapper_blocks_before_running_git() {
+    let (e, het) = setup();
+    e.git_ok(&het, &["config", "user.email", "wrong@example.com"]);
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    // --no-verify would skip hooks, but the wrapper checks first.
+    let o = e.cg_in(
+        &het,
+        &["guard", "--", "git", "commit", "--no-verify", "-m", "x"],
+    );
+    assert_eq!(o.status.code(), Some(3));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn guard_wrapper_runs_allowed_command() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.cg_in(&het, &["guard", "--", "git", "commit", "-m", "ok"]);
+    assert!(o.status.success(), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 1);
+}
+
+#[test]
+fn existing_user_hooks_are_not_overwritten() {
+    let e = Env::new("git-hooks");
+    let (het, _) = e.two_profiles();
+    e.git_ok(&het, &["init", "-q"]);
+    let hook = het.join(".git/hooks/pre-commit");
+    std::fs::write(&hook, "#!/bin/sh\necho mine\n").unwrap();
+    let o = e.cg_in(&het, &["git", "install-hooks"]);
+    assert_eq!(o.status.code(), Some(6));
+    assert_eq!(
+        std::fs::read_to_string(&hook).unwrap(),
+        "#!/bin/sh\necho mine\n"
+    );
+}

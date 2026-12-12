@@ -1,0 +1,14 @@
+#!/bin/sh
+# Simulated GitHub CLI for demos and tests. Stores the "signed-in" login in
+# $FAKE_GH_LOGIN_FILE. It never talks to GitHub.
+case "$1 $2" in
+  "api user")
+    if [ -s "$FAKE_GH_LOGIN_FILE" ]; then cat "$FAKE_GH_LOGIN_FILE"; exit 0; fi
+    echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4 ;;
+  "auth switch")
+    if [ "$3" = "--user" ] && [ -n "$4" ]; then
+      echo "$4" > "$FAKE_GH_LOGIN_FILE"
+      echo "✓ Switched active account for github.com to $4 (simulated)"; exit 0
+    fi ;;
+esac
+echo "fake gh: unsupported command: $*" >&2; exit 1

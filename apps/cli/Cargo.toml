@@ -1,0 +1,16 @@
+[package]
+name = "contextguard-cli"
+description = "The `cg` command-line interface for ContextGuard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "cg"
+path = "src/main.rs"
+
+[dependencies]
+contextguard-core = { path = "../../core" }
+clap.workspace = true
+serde_json.workspace = true

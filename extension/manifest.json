@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "ContextGuard",
+  "version": "0.1.0",
+  "description": "Shows which ContextGuard profile and workspace you are in on AI chat sites, and warns about cross-profile conversations.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAutl7CmOy5Awkol0OUIPuHVf2YnQbJAv53Lgpuu86N5dLgvEF6ape4nyARzDyMX2KDVRaC0isopho0nLWIzoTeDQVb+rlXOeQrTowRYzkZjSmACYn+9UcaQUSXzAuUN5uNtv+m8D7CIRFH8XWNfcCuHJUH3q9szJzjLlgIVDAUUxx2vk0wRwwD9sxKyrqyr5n4qEtTgxVWwDAgqIAOXc/hAMSSH92kCjpbqOfgKYB3g/K9bK+x/qq7k8dbgeXqgHLDgwW5xmZeueT0adx+sCwakzy5Eo7NCncNKPkAD83CfBD4vnJgjIGxTNOk2jT8AvktM54qg9OQhUfppiiySleTwIDAQAB",
+  "permissions": ["nativeMessaging", "storage"],
+  "host_permissions": ["https://claude.ai/*", "https://chatgpt.com/*"],
+  "background": { "service_worker": "dist/background.js", "type": "module" },
+  "action": { "default_popup": "popup/popup.html", "default_title": "ContextGuard" },
+  "content_scripts": [
+    {
+      "matches": ["https://claude.ai/*", "https://chatgpt.com/*"],
+      "js": ["dist/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "minimum_chrome_version": "116"
+}
