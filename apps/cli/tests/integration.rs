@@ -93,7 +93,11 @@ fn native_raw(e: &Env, origin: &str, raw: &[u8]) -> Vec<serde_json::Value> {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    c.stdin.take().unwrap().write_all(raw).unwrap();
+    // The host may reject a message from its header and exit before reading the
+    // rest, which closes the pipe. Callers still assert on the replies.
+    if let Err(err) = c.stdin.take().unwrap().write_all(raw) {
+        assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe, "{err}");
+    }
     let mut out = Vec::new();
     c.stdout.take().unwrap().read_to_end(&mut out).unwrap();
     c.wait().unwrap();

@@ -46,7 +46,12 @@ fn missing_gh_fails_closed() {
     let e = Env::new("id-nogh");
     e.two_profiles();
     e.remove_gh();
-    let o = e.cg(&["identity", "verify"]);
+    // Only the (now empty) fake bin dir: /usr/bin may hold a real gh.
+    let o = e
+        .command(env!("CARGO_BIN_EXE_cg"), &["identity", "verify"], None)
+        .env("PATH", &e.bin)
+        .output()
+        .unwrap();
     assert_eq!(o.status.code(), Some(4));
     assert!(all(&o).contains("not installed"));
 }
