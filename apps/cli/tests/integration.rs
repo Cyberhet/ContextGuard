@@ -12,7 +12,7 @@ fn instructions_preview_then_write_preserving_user_content() {
     let e = Env::new("instr");
     let (het, _) = e.two_profiles();
     e.het_repo(&het);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let path = het.join("CLAUDE.md");
     std::fs::write(&path, "# My own notes\nKeep this.\n").unwrap();
 
@@ -57,7 +57,7 @@ fn instructions_require_confirmed_session() {
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--no-confirm",
     ]);
     assert_eq!(
@@ -165,7 +165,7 @@ fn native_host_rejects_malformed_and_oversized_messages() {
 fn native_host_status_and_chat_flow() {
     let e = Env::new("native-flow");
     e.two_profiles();
-    e.cg_ok(&["project", "add", "Firewall", "--workspace", "ContextGuard"]);
+    e.cg_ok(&["project", "add", "Firewall", "--workspace", "Crossguard"]);
     register_extension(&e);
 
     // No session: status says unauthorized and reveals no names.
@@ -177,7 +177,7 @@ fn native_host_status_and_chat_flow() {
     assert_eq!(r[0]["authorized"], false);
     assert_eq!(r[0]["profile"], serde_json::Value::Null);
 
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let r = native(
         &e,
         &origin(),
@@ -250,7 +250,7 @@ fn native_host_cannot_be_used_after_identity_change() {
     let e = Env::new("native-ident");
     e.two_profiles();
     register_extension(&e);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     e.set_login("kirtan-github");
     let r = native(
         &e,
@@ -290,7 +290,7 @@ fn claude_code_hook_blocks_wrong_identity_push() {
     let e = Env::new("claude-hook");
     let (het, _) = e.two_profiles();
     e.het_repo(&het);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
 
     let (code, out) = claude_hook(&e, &het, "ls && git status");
     assert_eq!(
@@ -327,7 +327,7 @@ fn claude_code_hook_sees_through_shells_and_identity_overrides() {
     let e = Env::new("claude-hook-evasion");
     let (het, _) = e.two_profiles();
     e.het_repo(&het);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     e.set_login("kirtan-github");
     for cmd in [
         "bash -c \"git push origin main\"",
@@ -355,10 +355,10 @@ fn claude_plugin_script_passes_decision_through() {
     let e = Env::new("claude-script");
     let (het, _) = e.two_profiles();
     e.het_repo(&het);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     e.set_login("kirtan-github");
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../integrations/claude_code/contextguard/scripts/pre-bash.sh");
+        .join("../../integrations/claude_code/crossguard/scripts/pre-bash.sh");
     let cg_dir = std::path::Path::new(env!("CARGO_BIN_EXE_cg"))
         .parent()
         .unwrap()

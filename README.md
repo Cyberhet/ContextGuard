@@ -1,13 +1,16 @@
-# ContextGuard Firewall
+# Crossguard
 
 **One identity. Separate AI workspaces. No unauthorized context sharing.**
 
-ContextGuard is a small, local-first Rust tool that stops two kinds of mistakes
+*Formerly ContextGuard. The command is still `cg`, and existing installs keep their data
+(see the [changelog](CHANGELOG.md)).*
+
+Crossguard is a small, local-first Rust tool that stops two kinds of mistakes
 that happen when several people, accounts or projects share one machine and
 the same AI tools:
 
 1. **Pushing code under the wrong GitHub account.** Your commit says `het@example.com`,
-   but `gh` is signed in as your teammate. ContextGuard checks the account that will
+   but `gh` is signed in as your teammate. Crossguard checks the account that will
    actually authenticate the push, not just `git config user.email`, and blocks it.
 2. **Mixing private context between people and projects.** Notes, instructions and
    AI chats are registered to an owner. A session for one profile cannot read,
@@ -31,7 +34,7 @@ Both use a simulated `gh` so the account switch can be shown on one machine.
 > independent security review. Read [Known limitations](#known-limitations)
 > before relying on it.
 
-> **Disclaimer:** ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+> **Disclaimer:** Crossguard is an independent open-source project. It is not affiliated with, sponsored by, or
 > endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
 > of their respective owners and are named only to describe compatibility.
 
@@ -45,7 +48,7 @@ Both use a simulated `gh` so the account switch can be shown on one machine.
 | Git identity guard | `pre-commit` / `pre-push` hooks and a `cg guard -- git push` wrapper | Working, tested on Linux and macOS |
 | Claude Code plugin | `PreToolUse` hook that denies wrong-identity `git commit/push/pull` and `gh pr create`, and any attempt by the agent to switch accounts | Working; tested with recorded hook input, validated with `claude plugin validate` |
 | Browser extension (Chromium MV3) | Popup dashboard, chat organizer, security panel, in-page conflict banner on claude.ai / chatgpt.com | Working against the real native host in headless Chrome; **not yet tested on the live claude.ai / chatgpt.com sites** |
-| Instruction generator | Writes `CLAUDE.md`, `AGENTS.md` or `CONTEXTGUARD.md` from verified workspace data, with a diff preview | Working, tested |
+| Instruction generator | Writes `CLAUDE.md`, `AGENTS.md` or `CROSSGUARD.md` from verified workspace data, with a diff preview | Working, tested |
 
 | Popup | Chat organizer | Security panel |
 |---|---|---|
@@ -103,7 +106,7 @@ AI model is not enforcement.**
 
 ### Git identity guard
 
-Git commit identity and GitHub authentication are different things. ContextGuard checks both:
+Git commit identity and GitHub authentication are different things. Crossguard checks both:
 
 | Check | How |
 |---|---|
@@ -111,35 +114,60 @@ Git commit identity and GitHub authentication are different things. ContextGuard
 | GitHub account | `gh api user` must equal the workspace owner's account |
 | Commit author and committer | the identity Git itself would record (`git var`: environment, `author.*`/`committer.*`, `user.*`, `--author`, `--amend`) must equal the workspace policy |
 | Remote | normalized remote (or `pushurl`) must be in the workspace's allowed list |
-| Push credentials (HTTPS) | the first credential helper Git would ask for this URL (resolved like Git: every config scope in order, URL-specific patterns, empty values reset the list) must be exactly `gh auth git-credential`, so the verified gh account is what pushes. Any other helper is denied because ContextGuard can't see which account it uses |
+| Push credentials (HTTPS) | the first credential helper Git would ask for this URL (resolved like Git: every config scope in order, URL-specific patterns, empty values reset the list) must be exactly `gh auth git-credential`, so the verified gh account is what pushes. Any other helper is denied because Crossguard can't see which account it uses |
 | Push credentials (SSH) | the same ssh command Git runs (`GIT_SSH_COMMAND`, `core.sshCommand`, `GIT_SSH`, port and user from the URL) with `-T` must greet the expected account; deploy keys and non-OpenSSH programs are denied |
 | Branch | pushed branches (the destination of every refspec) must be in the allowed list, if one is set |
 | Authors of pushed commits | every commit in the pushed range must have the expected author and committer email |
 | Tokens in remote URLs | denied, and redacted from all output and logs |
+| Secrets in commits | lines a commit adds are scanned for well-known credential formats (GitHub, AWS, Google, Slack, Stripe, Anthropic, OpenAI, npm and PyPI tokens, private keys). The commit is blocked and only the kind, file and line are shown, never the value. Mark a test value with `cg:allow-secret` on the same line |
 
 ## Install
 
-Requirements: Rust (stable, 1.89+), Git, [GitHub CLI](https://cli.github.com) signed in
-with `gh auth login`. For the extension: Node 18+ and Chrome or Chromium.
+Requirements: Git and the [GitHub CLI](https://cli.github.com) signed in with
+`gh auth login`. For the extension: Chrome or Chromium.
+
+**Prebuilt binary** (macOS and Linux, Intel and ARM): download `cg-<version>-<target>.tar.gz`
+from [Releases](https://github.com/Cyberhet/ContextGuard/releases). Every archive has a
+`.sha256` checksum and a signed build-provenance attestation, so you can check it was built
+by this repository's release workflow from the tagged source:
+
+```bash
+gh attestation verify cg-v0.1.0-aarch64-apple-darwin.tar.gz --repo Cyberhet/ContextGuard
+tar xzf cg-v0.1.0-aarch64-apple-darwin.tar.gz
+install cg-v0.1.0-aarch64-apple-darwin/cg ~/.local/bin/
+```
+
+**From source** (Rust stable, 1.89+):
 
 ```bash
 git clone https://github.com/Cyberhet/ContextGuard.git && cd ContextGuard
-cargo install --path apps/cli          # installs `cg` into ~/.cargo/bin
+cargo install --locked --path apps/cli    # installs `cg` into ~/.cargo/bin
 cg --help
 ```
+
+**Shell completions and prompt badge:**
+
+```bash
+cg completions zsh > ~/.zfunc/_cg         # also bash, fish, powershell, elvish
+# zsh: show the active profile/workspace in your prompt (`!College` = wrong workspace here)
+setopt prompt_subst; PROMPT='$(cg prompt) '$PROMPT
+```
+
+`cg prompt` reads only local state (it never calls gh), prints nothing outside registered
+workspaces when no session is active, and never fails, so it is safe in any prompt.
 
 ## Quick start
 
 ```bash
 cg init
 cg profile add Het --github Cyberhet           # one GitHub account per profile
-cg workspace add ContextGuard ~/code/ContextGuard
-cg workspace git ContextGuard --email het@example.com \
+cg workspace add Crossguard ~/code/Crossguard
+cg workspace git Crossguard --email het@example.com \
     --remote github.com/Cyberhet/ContextGuard --branch main
 
-cd ~/code/ContextGuard
+cd ~/code/Crossguard
 gh auth setup-git                              # make gh the HTTPS credential helper
-cg session start --workspace ContextGuard      # asks you to type "Het"
+cg session start --workspace Crossguard      # asks you to type "Het"
 cg git install-hooks
 cg git status                                  # ✔ commit allowed, ✔ push allowed
 ```
@@ -173,6 +201,8 @@ cg guard -- <git|gh> ...                  check, then run (commit/push/fetch/pul
 cg instructions generate --tool generic|claude|codex [--write [--yes]]
 cg native install --extension-id ID [--browser chrome|chromium]
 cg agent-hook claude-code                 used by the Claude Code plugin
+cg prompt                                 short status for your shell prompt
+cg completions <shell>                    bash | zsh | fish | powershell | elvish
 cg doctor | version
 ```
 
@@ -183,7 +213,7 @@ Exit codes: `0` ok · `1` I/O · `2` invalid input · `3` **denied** · `4` iden
 
 ```text
 /plugin marketplace add /path/to/ContextGuard/integrations/claude_code
-/plugin install contextguard@contextguard-local
+/plugin install crossguard@crossguard-local
 ```
 
 Before Claude runs a Bash command containing `git commit`, `git push`, `git fetch`,
@@ -223,7 +253,7 @@ cg instructions generate --tool claude            # shows a diff, writes nothing
 cg instructions generate --tool claude --write    # asks you to type "yes"
 ```
 
-Generated text sits between `<!-- contextguard:begin -->` and `<!-- contextguard:end -->`.
+Generated text sits between `<!-- crossguard:begin -->` and `<!-- crossguard:end -->`.
 Anything you wrote outside those markers is kept. A file you wrote yourself is never
 replaced; the block is appended after your content.
 
@@ -233,12 +263,12 @@ Full details: [docs/threat-model.md](docs/threat-model.md).
 
 **Protects against:** pushing or committing as the wrong account by accident; an AI agent
 switching accounts or committing under the wrong identity; one profile reading, editing,
-deleting or claiming another profile's registered context or chats through ContextGuard;
+deleting or claiming another profile's registered context or chats through Crossguard;
 symlink and `..` tricks in workspace and context paths; tampered or corrupted state files
 (rejected, never silently rewritten); tokens leaking from remote URLs into logs.
 
 **Does not protect against:** anyone with access to your OS account. They can read the
-state files, edit them, delete the hooks, or run `git push --no-verify`. ContextGuard
+state files, edit them, delete the hooks, or run `git push --no-verify`. Crossguard
 prevents mistakes and enforces boundaries for cooperative users and AI agents. It is not
 a sandbox. **If two people share a computer and need real separation, give them separate
 OS accounts.**
@@ -259,7 +289,7 @@ GitHub identity identifies an account, not the person at the keyboard.
   `--work-tree`, `git -c` identity overrides, wildcard refspecs, `push --mirror`, and shell
   aliases that push or commit. Run those through the Git hooks instead.
 - **`cg git install-hooks` refuses a shared `core.hooksPath`** outside the repository,
-  because ContextGuard's hooks would then run for every repository using that folder.
+  because Crossguard's hooks would then run for every repository using that folder.
 - **SSH verification contacts GitHub** (`ssh -T`) on each check.
 - **Identity checks call `gh api user`**, which makes one request to GitHub (typically a
   few hundred milliseconds with the real gh).
@@ -284,7 +314,7 @@ GitHub identity identifies an account, not the person at the keyboard.
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all                        # 119 Rust tests (unit + integration + adversarial)
+cargo test --all                        # 125 Rust tests (unit + integration + adversarial)
 cd extension && npm test                # TypeScript build + unit tests
 CHROME_PATH=/path/to/chrome npm run e2e # optional: real Chrome + native host
 ```
@@ -310,7 +340,7 @@ dominated by `gh api user`.
 ## Project layout
 
 ```text
-core/                 contextguard-core library: firewall, identity, git guard, storage
+core/                 crossguard-core library: firewall, identity, git guard, storage
 apps/cli/             `cg` binary (CLI, native messaging host, agent hook) + integration tests
 extension/            Chromium MV3 extension (TypeScript, no bundler)
 integrations/claude_code/   Claude Code plugin and local marketplace
@@ -323,7 +353,7 @@ docs/                 architecture, threat model, protocol, images
 [Apache-2.0](LICENSE). Chosen because it is a widely used permissive license that includes
 an explicit patent grant, which matters for security tooling that companies may adopt.
 
-ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+Crossguard is an independent open-source project. It is not affiliated with, sponsored by, or
 endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
 of their respective owners and are named only to describe compatibility.
 

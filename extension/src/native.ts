@@ -1,7 +1,7 @@
 // Thin wrapper over Chrome Native Messaging. The extension never decides
 // anything itself: it forwards requests to the Rust host and displays replies.
 
-export const HOST = "com.contextguard.host";
+export const HOST = "com.crossguard.host";
 
 export interface HostReply {
   ok: boolean;
@@ -16,13 +16,13 @@ export async function ask(type: string, fields: Record<string, unknown> = {}): P
   const message = { type, id: nextId++, ...fields };
   try {
     const reply = (await chrome.runtime.sendNativeMessage(HOST, message)) as HostReply | undefined;
-    if (!reply || typeof reply !== "object") return { ok: false, error: "empty reply from ContextGuard" };
+    if (!reply || typeof reply !== "object") return { ok: false, error: "empty reply from Crossguard" };
     return reply;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return {
       ok: false,
-      error: `Cannot reach the ContextGuard host (${msg}). Run \`cg native install --extension-id ${chrome.runtime.id}\`.`,
+      error: `Cannot reach the Crossguard host (${msg}). Run \`cg native install --extension-id ${chrome.runtime.id}\`.`,
     };
   }
 }

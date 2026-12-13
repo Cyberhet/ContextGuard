@@ -1,6 +1,6 @@
 //! AI chat registry and the context-consistency checker.
 //!
-//! ContextGuard only stores what the browser tab already exposes: platform,
+//! Crossguard only stores what the browser tab already exposes: platform,
 //! conversation id from the URL, and the tab title. It never reads
 //! conversation content and cannot change what a provider's model remembers.
 
@@ -234,7 +234,7 @@ pub fn consistency(state: &State, session_id: Option<&str>, chat_id: &str) -> Ve
     let Some(session) = session else {
         out.push(Finding {
             level: Level::Warning,
-            message: "No active ContextGuard session. Protected context is unavailable.".into(),
+            message: "No active Crossguard session. Protected context is unavailable.".into(),
         });
         return out;
     };

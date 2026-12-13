@@ -15,7 +15,8 @@ core/src/
   chats.rs         chat registry, URL parsing, project suggestions, consistency checker
   git_guard.rs     repository facts, remote parsing, credential/SSH account, hooks
   git_cmd.rs       reading a git command line: -C, -c, aliases, refspecs, --author
-  instructions.rs  CLAUDE.md / AGENTS.md / CONTEXTGUARD.md generation with markers + diff
+  secrets.rs       credential formats in the lines a commit adds
+  instructions.rs  CLAUDE.md / AGENTS.md / CROSSGUARD.md generation with markers + diff
   audit.rs         append-only JSON lines
   process.rs       run git/gh/ssh without a shell, with timeouts
 apps/cli/src/

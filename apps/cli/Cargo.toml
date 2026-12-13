@@ -1,6 +1,6 @@
 [package]
-name = "contextguard-cli"
-description = "The `cg` command-line interface for ContextGuard"
+name = "crossguard-cli"
+description = "The `cg` command-line interface for Crossguard"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ name = "cg"
 path = "src/main.rs"
 
 [dependencies]
-contextguard-core = { path = "../../core" }
+crossguard-core = { path = "../../core" }
 clap.workspace = true
 serde_json.workspace = true
+clap_complete = "4"

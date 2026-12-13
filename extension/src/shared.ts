@@ -50,11 +50,11 @@ export function badgeFor(level: Level | null, authorized: boolean): { text: stri
 
 /** Text the user may choose to paste into the chat. Never sent automatically. */
 export const CHAT_WARNING = [
-  "CONTEXTGUARD WARNING:",
+  "CROSSGUARD WARNING:",
   "",
   "A possible project or identity mismatch has been detected.",
   "Please stop using unrelated project instructions.",
   "Do not merge information from another profile or workspace.",
   "Ask the user to verify the active identity and workspace.",
-  "ContextGuard requires authorization before accessing protected context.",
+  "Crossguard requires authorization before accessing protected context.",
 ].join("\n");

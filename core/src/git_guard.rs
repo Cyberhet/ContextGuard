@@ -528,7 +528,7 @@ fn transport_account(
                     .map(str::to_string)
                     .ok_or_else(|| "gh is not authenticated".to_string()),
                 Some(h) => Err(format!(
-                    "HTTPS credentials come first from {h:?}, which ContextGuard cannot inspect. Run `gh auth setup-git` so the verified gh account is used"
+                    "HTTPS credentials come first from {h:?}, which Crossguard cannot inspect. Run `gh auth setup-git` so the verified gh account is used"
                 )),
                 None => Err("no credential helper configured; run `gh auth setup-git`".into()),
             }
@@ -581,7 +581,7 @@ fn ssh_program(root: &Path) -> std::result::Result<SshProgram, String> {
         Ok(prog)
     } else {
         Err(format!(
-            "Git uses {first_word:?} for SSH, which ContextGuard cannot verify; use OpenSSH (e.g. core.sshCommand = \"ssh -i <key>\")"
+            "Git uses {first_word:?} for SSH, which Crossguard cannot verify; use OpenSSH (e.g. core.sshCommand = \"ssh -i <key>\")"
         ))
     }
 }
@@ -734,8 +734,8 @@ pub fn check(
         env,
     );
     match &fw {
-        Decision::Allow { .. } => report.push("ContextGuard session", true, "authorized"),
-        Decision::Deny { reason, .. } => report.push("ContextGuard session", false, reason.clone()),
+        Decision::Allow { .. } => report.push("Crossguard session", true, "authorized"),
+        Decision::Deny { reason, .. } => report.push("Crossguard session", false, reason.clone()),
     }
 
     // 4. Commit identity.
@@ -751,6 +751,9 @@ pub fn check(
         return finish(store, state, env, req, report, Some(fw));
     };
     check_author(&mut report, &policy, &facts);
+    if req.op == GitOp::Commit {
+        check_staged_secrets(&mut report, &facts);
+    }
 
     // 5. Remote, transport account, branches and pushed commit authors.
     if req.op.uses_remote() {
@@ -785,6 +788,49 @@ pub fn check(
     }
 
     finish(store, state, env, req, report, Some(fw))
+}
+
+/// Credentials in the lines this commit adds. A leaked token is published with
+/// the commit, whoever's account pushes it.
+fn check_staged_secrets(report: &mut GitReport, facts: &RepoFacts) {
+    const LABEL: &str = "Secrets in staged changes";
+    let diff = process::git(
+        &facts.root,
+        &[
+            "diff",
+            "--cached",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+        ],
+    );
+    match diff {
+        Ok(None) => report.push(LABEL, false, "could not read the staged changes"),
+        Ok(Some(text)) => {
+            let found = crate::secrets::scan_diff(&text);
+            if found.is_empty() {
+                report.push(LABEL, true, "none found");
+            } else {
+                let mut list: Vec<String> = found.iter().take(5).map(|f| f.to_string()).collect();
+                if found.len() > 5 {
+                    list.push(format!("and {} more", found.len() - 5));
+                }
+                report.push(
+                    LABEL,
+                    false,
+                    format!(
+                        "{}; remove them (and rotate them), or mark a test value with `{}`",
+                        list.join(", "),
+                        crate::secrets::ALLOW_MARKER
+                    ),
+                );
+            }
+        }
+        Err(e) => report.push(LABEL, false, format!("could not scan staged changes: {e}")),
+    }
 }
 
 fn check_author(report: &mut GitReport, policy: &GitPolicy, facts: &RepoFacts) {
@@ -1057,10 +1103,13 @@ fn finish(
     Ok(report)
 }
 
-pub const HOOK_MARKER: &str = "# managed-by: contextguard";
+pub const HOOK_MARKER: &str = "# managed-by: crossguard";
+/// Marker of hooks installed before the rename from ContextGuard; they are
+/// ours too and may be replaced.
+const LEGACY_HOOK_MARKER: &str = "# managed-by: contextguard";
 
 /// Install pre-commit and pre-push hooks that call `cg`. Existing hooks that
-/// ContextGuard did not write are never overwritten.
+/// Crossguard did not write are never overwritten.
 pub fn install_hooks(repo_dir: &Path, cg_binary: &Path) -> Result<Vec<PathBuf>> {
     let root = process::git(repo_dir, &["rev-parse", "--show-toplevel"])?
         .ok_or_else(|| CgError::InvalidInput("not inside a Git repository".into()))?;
@@ -1109,9 +1158,9 @@ pub fn install_hooks(repo_dir: &Path, cg_binary: &Path) -> Result<Vec<PathBuf>> 
         let path = hooks.join(name);
         if path.exists() {
             let existing = std::fs::read_to_string(&path).unwrap_or_default();
-            if !existing.contains(HOOK_MARKER) {
+            if !existing.contains(HOOK_MARKER) && !existing.contains(LEGACY_HOOK_MARKER) {
                 return Err(CgError::Conflict(format!(
-                    "{} already exists and was not created by ContextGuard; merge it manually (call `{bin} git hook {name} \"$@\"` from it)",
+                    "{} already exists and was not created by Crossguard; merge it manually (call `{bin} git hook {name} \"$@\"` from it)",
                     path.display()
                 )));
             }

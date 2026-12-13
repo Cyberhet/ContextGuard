@@ -1,6 +1,6 @@
 # Native messaging protocol
 
-Host name: `com.contextguard.host`. Chrome starts `cg chrome-extension://<id>/`.
+Host name: `com.crossguard.host`. Chrome starts `cg chrome-extension://<id>/`.
 
 Framing: 4-byte native-endian length, then UTF-8 JSON. Requests larger than 64 KiB, empty
 requests and invalid JSON end the connection with an error reply.
@@ -11,7 +11,7 @@ workspace owner or identity from the extension: it reads the active session from
 and the GitHub account from `gh`, and runs the firewall with destination `Browser`.
 
 The extension ID must be in the host manifest's `allowed_origins` (enforced by Chrome) **and**
-in ContextGuard's allow-list (enforced by the host). Both are written by
+in Crossguard's allow-list (enforced by the host). Both are written by
 `cg native install --extension-id <id>`.
 
 Every reply has `ok` (bool) and echoes `id`. Errors have `error` (string) and `denied` (bool).
@@ -31,6 +31,6 @@ changing identity, starting or ending sessions. Those happen in the CLI only.
 ## Manual registration on Windows
 
 Not automated yet. Write the manifest JSON (see `apps/cli/src/native.rs::install`) and create
-`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.contextguard.host` with its path as the
+`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.crossguard.host` with its path as the
 default value. Then add the extension ID to `allowed_extension_ids` with `cg native install`
 (which currently refuses on Windows) or by editing state. Untested.

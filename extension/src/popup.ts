@@ -181,7 +181,7 @@ function assignControls(c: Chat): HTMLElement {
     const r = await ask("assign_chat", { chat_id: c.id, workspace_id, project_id: project_id || null });
     if (!r.ok) showError(r.error);
     const tab = await activeTab();
-    if (tab?.id !== undefined) await chrome.runtime.sendMessage({ kind: "contextguard:recheck", tabId: tab.id });
+    if (tab?.id !== undefined) await chrome.runtime.sendMessage({ kind: "crossguard:recheck", tabId: tab.id });
     await load();
   });
   row.append(sel, btn);

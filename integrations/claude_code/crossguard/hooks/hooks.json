@@ -1,5 +1,5 @@
 {
-  "description": "ContextGuard Git identity firewall for Bash tool calls",
+  "description": "Crossguard Git identity firewall for Bash tool calls",
   "hooks": {
     "PreToolUse": [
       {

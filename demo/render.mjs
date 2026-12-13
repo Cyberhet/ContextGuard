@@ -18,7 +18,7 @@ const DEMO_DIR = process.env.DEMO_DIR || (process.platform === "linux" ? "/home/
 rmSync(DEMO_DIR, { recursive: true, force: true });
 const SCRIPT = process.env.DEMO_SCRIPT || "demo.sh";
 const NAME = process.env.OUT_NAME || "demo";
-const TITLE = process.env.DEMO_TITLE || "ContextGuard — wrong GitHub account, push blocked";
+const TITLE = process.env.DEMO_TITLE || "Crossguard — wrong GitHub account, push blocked";
 const CAPTION = process.env.DEMO_CAPTION || `Recorded with demo/${SCRIPT} · GitHub CLI simulated for the recording`;
 const raw = execFileSync("sh", [join(here, SCRIPT)], {
   env: { ...process.env, CLICOLOR_FORCE: "1", DEMO_DIR, DEMO_PAUSE: "0" },

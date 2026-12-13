@@ -10,7 +10,7 @@ fn setup() -> (Env, std::path::PathBuf) {
     let e = Env::new("git");
     let (het, _) = e.two_profiles();
     e.het_repo(&het);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     e.cg_in(&het, &["git", "install-hooks"]);
     (e, het)
 }
@@ -263,7 +263,7 @@ fn ssh_remote_checks_key_account() {
 fn unregistered_repo_is_blocked() {
     let e = Env::new("git-unreg");
     e.two_profiles();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let other = e.dir("random-repo");
     e.git_ok(&other, &["init", "-q"]);
     let o = e.cg_in(&other, &["git", "check", "--op", "commit"]);
@@ -277,7 +277,7 @@ fn other_profiles_repo_is_blocked() {
     let (_het, kir) = e.two_profiles();
     e.git_ok(&kir, &["init", "-q"]);
     e.git_ok(&kir, &["config", "user.email", "het@example.com"]);
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let o = e.cg_in(&kir, &["git", "check", "--op", "commit"]);
     assert_eq!(o.status.code(), Some(3));
     assert!(all(&o).contains("expected kirtan-github, detected Cyberhet"));
@@ -290,7 +290,7 @@ fn no_session_blocks_git() {
     e.het_repo(&het);
     let o = e.cg_in(&het, &["git", "check", "--op", "commit"]);
     assert_eq!(o.status.code(), Some(3));
-    assert!(all(&o).contains("no active ContextGuard session"));
+    assert!(all(&o).contains("no active Crossguard session"));
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn unconfirmed_session_cannot_push() {
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--no-confirm",
     ]);
     assert!(e
@@ -630,4 +630,83 @@ fn hooks_are_not_installed_into_a_shared_hooks_path() {
     assert_eq!(o.status.code(), Some(6), "{}", all(&o));
     assert!(!shared.join("pre-push").exists());
     assert!(!shared.join("pre-commit").exists());
+}
+
+// ---------- secret scanning ----------
+
+// Built at run time so the test file holds no credential-shaped literal.
+fn fake_token() -> String {
+    format!("gh{}_{}", "p", "Zx9Q".repeat(9))
+}
+
+#[test]
+fn commit_with_a_token_is_blocked_and_the_token_not_printed() {
+    let (e, het) = setup();
+    std::fs::write(
+        het.join("config.env"),
+        format!("A=1\nTOKEN={}\n", fake_token()),
+    )
+    .unwrap();
+    e.git_ok(&het, &["add", "config.env"]);
+    let o = e.git(&het, &["commit", "-m", "leak"]);
+    assert!(!o.status.success());
+    let out = all(&o);
+    assert!(
+        out.contains("GitHub personal access token in config.env:2"),
+        "{out}"
+    );
+    assert!(
+        !out.contains(&fake_token()),
+        "the secret must not be echoed"
+    );
+    assert_eq!(commit_count(&e, &het), 0);
+    let log = std::fs::read_to_string(e.home.join("audit.log")).unwrap();
+    assert!(!log.contains(&fake_token()));
+    // The wrapper checks it too, even with --no-verify.
+    let o = e.cg_in(
+        &het,
+        &["guard", "--", "git", "commit", "--no-verify", "-m", "leak"],
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn marked_test_values_can_be_committed() {
+    let (e, het) = setup();
+    std::fs::write(
+        het.join("fixture.txt"),
+        format!("{} # cg:allow-secret\n", fake_token()),
+    )
+    .unwrap();
+    e.git_ok(&het, &["add", "fixture.txt"]);
+    let o = e.git(&het, &["commit", "-m", "fixture"]);
+    assert!(o.status.success(), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 1);
+}
+
+// ---------- shell prompt ----------
+
+#[test]
+fn prompt_shows_profile_and_flags_other_workspaces() {
+    let (e, het) = setup();
+    assert_eq!(
+        text(&e.cg_in(&het, &["prompt"]).stdout).trim(),
+        "cg:Het/Crossguard"
+    );
+    let college = e.dir("college");
+    e.cg_ok(&["workspace", "add", "College", college.to_str().unwrap()]);
+    assert_eq!(
+        text(&e.cg_in(&college, &["prompt"]).stdout).trim(),
+        "cg:Het/Crossguard !College"
+    );
+    e.cg_ok(&["session", "end"]);
+    assert_eq!(
+        text(&e.cg_in(&het, &["prompt"]).stdout).trim(),
+        "cg:no session"
+    );
+    let elsewhere = e.dir("elsewhere");
+    let o = e.cg_in(&elsewhere, &["prompt"]);
+    assert!(o.status.success());
+    assert_eq!(text(&o.stdout).trim(), "");
 }

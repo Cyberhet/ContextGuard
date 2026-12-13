@@ -1,6 +1,6 @@
 # Security policy
 
-ContextGuard is a security tool, so reports are taken seriously.
+Crossguard is a security tool, so reports are taken seriously.
 
 ## Reporting a vulnerability
 
@@ -13,7 +13,7 @@ soon as practical and credited in the changelog unless you prefer otherwise.
 
 ## Scope
 
-In scope: bypasses of the firewall or Git guard through ContextGuard's own interfaces (CLI,
+In scope: bypasses of the firewall or Git guard through Crossguard's own interfaces (CLI,
 hooks, native messaging, Claude Code hook), cross-profile data exposure, path traversal,
 credential leakage in output or logs, native messaging input handling.
 
@@ -23,5 +23,5 @@ behaviour of AI models or AI providers.
 
 ## Status
 
-ContextGuard has not had an independent security audit. Do not treat it as production-ready
+Crossguard has not had an independent security audit. Do not treat it as production-ready
 security infrastructure.

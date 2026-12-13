@@ -1,28 +1,26 @@
-//! `cg`: the ContextGuard command-line interface.
+//! `cg`: the Crossguard command-line interface.
 //!
 //! This file only parses arguments, gathers facts (identity, paths) and prints
-//! results. Every security decision is made in `contextguard-core`.
+//! results. Every security decision is made in `crossguard-core`.
 
 mod agent_hook;
 mod native;
 mod ui;
 
 use clap::{Args, Parser, Subcommand};
-use contextguard_core::audit::Level;
-use contextguard_core::firewall::{
+use crossguard_core::audit::Level;
+use crossguard_core::firewall::{
     self, AccessRequest, Decision, Destination, Environment, Operation, Resource,
 };
-use contextguard_core::git_cmd;
-use contextguard_core::git_guard::{self, GitOp, GitReport, GitRequest};
-use contextguard_core::identity::{GhCli, IdentityProvider, IdentityStatus};
-use contextguard_core::model::{
+use crossguard_core::git_cmd;
+use crossguard_core::git_guard::{self, GitOp, GitReport, GitRequest};
+use crossguard_core::identity::{GhCli, IdentityProvider, IdentityStatus};
+use crossguard_core::model::{
     AccessPolicy, ContextKind, GitPolicy, SessionStatus, State, Verification,
 };
-use contextguard_core::storage::Store;
-use contextguard_core::{
-    chats, context, instructions, paths, profiles, sessions, time, workspaces,
-};
-use contextguard_core::{CgError, Result};
+use crossguard_core::storage::Store;
+use crossguard_core::{chats, context, instructions, paths, profiles, sessions, time, workspaces};
+use crossguard_core::{CgError, Result};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -31,7 +29,7 @@ use std::process::ExitCode;
 #[command(
     name = "cg",
     version,
-    about = "ContextGuard: one identity, separate AI workspaces, no unauthorized context sharing.",
+    about = "Crossguard: one identity, separate AI workspaces, no unauthorized context sharing.",
     long_about = None
 )]
 struct Cli {
@@ -41,7 +39,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create the local ContextGuard data directory
+    /// Create the local Crossguard data directory
     Init,
     /// Manage profiles (a local identity bound to one GitHub account)
     #[command(subcommand)]
@@ -55,7 +53,7 @@ enum Command {
     /// Manage projects inside a workspace
     #[command(subcommand)]
     Project(ProjectCmd),
-    /// Start, inspect and end a ContextGuard session
+    /// Start, inspect and end a Crossguard session
     #[command(subcommand)]
     Session(SessionCmd),
     /// Manage registered context (notes, instructions, docs)
@@ -89,6 +87,11 @@ enum Command {
     },
     /// Check the local setup
     Doctor,
+    /// Short status for a shell prompt: profile/workspace, `!` on a mismatch.
+    /// Prints nothing when there is nothing to show. Never asks gh (fast).
+    Prompt,
+    /// Print a shell completion script (bash, zsh, fish, powershell, elvish)
+    Completions { shell: clap_complete::Shell },
     /// Print version
     Version,
 }
@@ -319,7 +322,7 @@ enum GitCmd {
 
 #[derive(Subcommand)]
 enum InstructionsCmd {
-    /// Generate CONTEXTGUARD.md, CLAUDE.md or AGENTS.md in the session workspace
+    /// Generate CROSSGUARD.md, CLAUDE.md or AGENTS.md in the session workspace
     Generate {
         /// generic, claude or codex
         #[arg(long, default_value = "generic")]
@@ -390,9 +393,9 @@ fn run(cmd: Command) -> Result<u8> {
         Command::Init => {
             let dir = paths::data_dir()?;
             if Store::init(&dir)? {
-                println!("Initialized ContextGuard in {}", dir.display());
+                println!("Initialized Crossguard in {}", dir.display());
             } else {
-                println!("ContextGuard already initialized in {}", dir.display());
+                println!("Crossguard already initialized in {}", dir.display());
             }
             Ok(0)
         }
@@ -414,7 +417,53 @@ fn run(cmd: Command) -> Result<u8> {
         Command::Native(c) => native_cmd(c),
         Command::AgentHook { agent } => agent_hook::run(&agent),
         Command::Doctor => doctor(),
+        Command::Prompt => {
+            // A prompt must never fail or slow the shell down.
+            if let Some(s) = prompt_text() {
+                println!("{s}");
+            }
+            Ok(0)
+        }
+        Command::Completions { shell } => {
+            use clap::CommandFactory;
+            clap_complete::generate(shell, &mut Cli::command(), "cg", &mut std::io::stdout());
+            Ok(0)
+        }
     }
+}
+
+/// `cg:Het/Crossguard`, `cg:Het/Crossguard !College` when the current
+/// directory belongs to another workspace, `cg:!suspended`, `cg:!expired`,
+/// `cg:no session` inside a registered workspace, or nothing.
+fn prompt_text() -> Option<String> {
+    let (_store, state) = Store::open_default().ok()?;
+    let cwd = std::env::current_dir()
+        .ok()
+        .and_then(|d| d.canonicalize().ok());
+    let here = cwd.as_ref().and_then(|d| {
+        state
+            .workspaces
+            .iter()
+            .filter(|w| paths::is_within(d, &w.path))
+            // The innermost workspace wins when they are nested.
+            .max_by_key(|w| w.path.as_os_str().len())
+    });
+    let Some(s) = state.active_session() else {
+        return here.map(|_| "cg:no session".to_string());
+    };
+    match &s.status {
+        SessionStatus::Active if s.expires_at <= time::now() => return Some("cg:!expired".into()),
+        SessionStatus::Active => {}
+        SessionStatus::Suspended(_) => return Some("cg:!suspended".into()),
+        SessionStatus::Ended => return here.map(|_| "cg:no session".to_string()),
+    }
+    let profile = state.profile(&s.profile_id).map(|p| p.name.as_str())?;
+    let ws = state.workspace(&s.workspace_id).map(|w| w.name.as_str())?;
+    let mut text = format!("cg:{profile}/{ws}");
+    if let Some(h) = here.filter(|h| h.id != s.workspace_id) {
+        text.push_str(&format!(" !{}", h.name));
+    }
+    Some(text)
 }
 
 // ---------- profiles & identity ----------
@@ -1287,7 +1336,7 @@ fn print_findings(f: &[chats::Finding]) {
         let tag = match x.level {
             Level::Info => ui::dim("INFO", false),
             Level::Warning => ui::yellow("WARNING", false),
-            Level::Block => ui::red_bold("CONTEXTGUARD SECURITY ALERT", false),
+            Level::Block => ui::red_bold("CROSSGUARD SECURITY ALERT", false),
         };
         println!("{tag}: {}", x.message);
     }
@@ -1307,20 +1356,14 @@ fn print_git_report(r: &GitReport, to_stderr: bool) {
     out(String::new());
     if r.allowed {
         out(ui::green_bold(
-            &format!("CONTEXTGUARD: git {} allowed", r.operation.label()),
+            &format!("CROSSGUARD: git {} allowed", r.operation.label()),
             to_stderr,
         ));
     } else if gh_mismatch {
-        out(ui::red_bold(
-            "CONTEXTGUARD: GIT IDENTITY MISMATCH",
-            to_stderr,
-        ));
+        out(ui::red_bold("CROSSGUARD: GIT IDENTITY MISMATCH", to_stderr));
     } else {
         out(ui::red_bold(
-            &format!(
-                "CONTEXTGUARD: protected git {} blocked",
-                r.operation.label()
-            ),
+            &format!("CROSSGUARD: protected git {} blocked", r.operation.label()),
             to_stderr,
         ));
     }
@@ -1357,7 +1400,7 @@ fn print_git_report(r: &GitReport, to_stderr: bool) {
                     "Authenticate as the correct account (e.g. `gh auth switch --user {e}`),"
                 ));
                 out(
-                    "then start a new session. ContextGuard never switches accounts for you."
+                    "then start a new session. Crossguard never switches accounts for you."
                         .to_string(),
                 );
             }
@@ -1488,7 +1531,7 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
             )?;
             if report.allowed {
                 eprintln!(
-                    "{} ContextGuard: git {} verified for {} ({})",
+                    "{} Crossguard: git {} verified for {} ({})",
                     ui::ok(true),
                     op.label(),
                     report.expected_account.as_deref().unwrap_or("?"),
@@ -1574,7 +1617,7 @@ fn instructions_cmd(c: InstructionsCmd) -> Result<u8> {
     }
     println!("{}", plan.diff);
     if plan.user_file {
-        println!("{}", ui::yellow(&format!("{} was written by you; ContextGuard will append its block and keep your content.", plan.path.display()), false));
+        println!("{}", ui::yellow(&format!("{} was written by you; Crossguard will append its block and keep your content.", plan.path.display()), false));
     }
     if !write {
         println!("Preview only. Re-run with --write to apply.");
@@ -1672,7 +1715,7 @@ fn doctor() -> Result<u8> {
             line(false, "Data directory", &e.to_string());
         }
     }
-    let git_ok = contextguard_core::process::git(std::path::Path::new("."), &["--version"]).is_ok();
+    let git_ok = crossguard_core::process::git(std::path::Path::new("."), &["--version"]).is_ok();
     line(
         git_ok,
         "git",

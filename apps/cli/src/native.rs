@@ -12,20 +12,20 @@
 //!
 //! The full protocol is documented in docs/native-messaging.md.
 
-use contextguard_core::audit::Level;
-use contextguard_core::chats;
-use contextguard_core::firewall::{
+use crossguard_core::audit::Level;
+use crossguard_core::chats;
+use crossguard_core::firewall::{
     self, AccessRequest, Decision, Destination, Environment, Operation, Resource,
 };
-use contextguard_core::identity::{GhCli, IdentityProvider, IdentityStatus};
-use contextguard_core::model::State;
-use contextguard_core::storage::Store;
-use contextguard_core::{paths, time, CgError, Result};
+use crossguard_core::identity::{GhCli, IdentityProvider, IdentityStatus};
+use crossguard_core::model::State;
+use crossguard_core::storage::Store;
+use crossguard_core::{paths, time, CgError, Result};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-pub const HOST_NAME: &str = "com.contextguard.host";
+pub const HOST_NAME: &str = "com.crossguard.host";
 pub const MAX_MESSAGE: usize = 64 * 1024;
 
 pub fn valid_extension_id(id: &str) -> bool {
@@ -173,7 +173,7 @@ fn handle_inner(ext_id: &str, msg: &Value) -> Result<Value> {
             &format!("unregistered extension {ext_id}"),
         )?;
         return Err(CgError::Denied(
-            "this extension is not registered with ContextGuard (run `cg native install`)".into(),
+            "this extension is not registered with Crossguard (run `cg native install`)".into(),
         ));
     }
     let os_uid = paths::current_uid();
@@ -354,7 +354,7 @@ fn require_session(state: &State, env: &Environment, sid: Option<&str>) -> Resul
     }
 }
 
-fn chat_json(state: &State, c: &contextguard_core::model::Chat) -> Value {
+fn chat_json(state: &State, c: &crossguard_core::model::Chat) -> Value {
     let name = |id: &Option<String>, f: &dyn Fn(&str) -> Option<String>| id.as_deref().and_then(f);
     json!({
         "id": c.id,
@@ -444,14 +444,14 @@ pub fn install(extension_id: &str, browser: &str) -> Result<()> {
     let exe = std::fs::canonicalize(std::env::current_exe()?)?;
     let manifest = json!({
         "name": HOST_NAME,
-        "description": "ContextGuard local authorization host",
+        "description": "Crossguard local authorization host",
         "path": exe,
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{extension_id}/")],
     });
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{HOST_NAME}.json"));
-    contextguard_core::storage::write_private_atomic(
+    crossguard_core::storage::write_private_atomic(
         &path,
         &serde_json::to_vec_pretty(&manifest).map_err(|e| CgError::Io(e.to_string()))?,
     )?;
@@ -473,7 +473,7 @@ pub fn install(extension_id: &str, browser: &str) -> Result<()> {
         &format!("allowed extension {extension_id}"),
     )?;
     println!("Wrote {}", path.display());
-    println!("Extension {extension_id} may now talk to ContextGuard. Reload the extension.");
+    println!("Extension {extension_id} may now talk to Crossguard. Reload the extension.");
     Ok(())
 }
 

@@ -13,7 +13,7 @@ pub const MAX_CONTEXT_BYTES: usize = 1024 * 1024;
 pub struct NewContext<'a> {
     pub title: &'a str,
     pub kind: ContextKind,
-    /// Explicit file chosen by the user. ContextGuard never discovers files on its own.
+    /// Explicit file chosen by the user. Crossguard never discovers files on its own.
     pub file: &'a str,
     /// true: visible from any workspace of the profile. false: this workspace only.
     pub profile_scope: bool,
@@ -79,7 +79,7 @@ pub fn add(
 }
 
 /// Read a file the user wants to register as `profile_id`'s context. Refuses
-/// files inside another profile's workspace and files in ContextGuard's own
+/// files inside another profile's workspace and files in Crossguard's own
 /// data directory (another profile's stored content), and anything that is
 /// not UTF-8 text under [`MAX_CONTEXT_BYTES`].
 fn read_source(
@@ -103,7 +103,7 @@ fn read_source(
     let data_dir = std::fs::canonicalize(store.dir()).unwrap_or_else(|_| store.dir().to_path_buf());
     if paths::is_within(&path, &data_dir) {
         return Err(CgError::Denied(
-            "files in ContextGuard's data directory cannot be registered as context".into(),
+            "files in Crossguard's data directory cannot be registered as context".into(),
         ));
     }
     let too_big = || {

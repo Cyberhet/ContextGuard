@@ -16,12 +16,12 @@
 //! is still a convenience layer on top of the Git hooks, not a sandbox: an
 //! agent can run a script that pushes. That limitation is documented.
 
-use contextguard_core::firewall::Destination;
-use contextguard_core::git_cmd;
-use contextguard_core::git_guard::{self, GitOp, GitRequest};
-use contextguard_core::identity::{GhCli, IdentityProvider};
-use contextguard_core::storage::Store;
-use contextguard_core::{firewall::Environment, paths, time, CgError, Result};
+use crossguard_core::firewall::Destination;
+use crossguard_core::git_cmd;
+use crossguard_core::git_guard::{self, GitOp, GitRequest};
+use crossguard_core::identity::{GhCli, IdentityProvider};
+use crossguard_core::storage::Store;
+use crossguard_core::{firewall::Environment, paths, time, CgError, Result};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -299,7 +299,7 @@ pub fn run(agent: &str) -> Result<u8> {
     for a in &actions {
         if let Action::IdentityChange(what) = a {
             return Ok(deny(&format!(
-                "ContextGuard: `{what}` changes the Git/GitHub identity. Agents may not switch identities; ask the user to do this themselves."
+                "Crossguard: `{what}` changes the Git/GitHub identity. Agents may not switch identities; ask the user to do this themselves."
             )));
         }
     }
@@ -313,7 +313,7 @@ pub fn run(agent: &str) -> Result<u8> {
                 Ok(None) => {}
                 Err(e) => {
                     return Ok(deny(&format!(
-                        "ContextGuard blocked this Git command: {e}. Tell the user; do not try to work around this."
+                        "Crossguard blocked this Git command: {e}. Tell the user; do not try to work around this."
                     )))
                 }
             },
@@ -341,7 +341,7 @@ pub fn run(agent: &str) -> Result<u8> {
         Ok(x) => x,
         Err(e) => {
             return Ok(deny(&format!(
-                "ContextGuard could not verify this Git operation: {e}"
+                "Crossguard could not verify this Git operation: {e}"
             )))
         }
     };
@@ -363,7 +363,7 @@ pub fn run(agent: &str) -> Result<u8> {
             Ok(r) => r,
             Err(e) => {
                 return Ok(deny(&format!(
-                    "ContextGuard could not verify git {}: {e}",
+                    "Crossguard could not verify git {}: {e}",
                     p.op.label()
                 )))
             }
@@ -376,7 +376,7 @@ pub fn run(agent: &str) -> Result<u8> {
                 .map(|c| format!("{}: {}", c.name, c.detail))
                 .collect();
             return Ok(deny(&format!(
-                "ContextGuard blocked git {} (expected GitHub account {}, detected {}). {}. Tell the user; do not try to work around this.",
+                "Crossguard blocked git {} (expected GitHub account {}, detected {}). {}. Tell the user; do not try to work around this.",
                 p.op.label(),
                 report.expected_account.as_deref().unwrap_or("unknown"),
                 report.detected_account.as_deref().unwrap_or("unknown"),

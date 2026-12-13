@@ -50,7 +50,7 @@ impl Store {
     pub fn open(dir: &Path) -> Result<(Store, State)> {
         if !dir.join("state.json").exists() {
             return Err(CgError::NotInitialized(format!(
-                "no ContextGuard data at {}; run `cg init`",
+                "no Crossguard data at {}; run `cg init`",
                 dir.display()
             )));
         }
@@ -66,7 +66,7 @@ impl Store {
             .truncate(false)
             .write(true)
             .open(dir.join("state.lock"))?;
-        // Blocks until other ContextGuard processes finish: concurrent commands
+        // Blocks until other Crossguard processes finish: concurrent commands
         // are serialized instead of overwriting each other.
         lock.lock()
             .map_err(|e| CgError::Io(format!("could not lock state: {e}")))?;

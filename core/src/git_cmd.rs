@@ -79,7 +79,7 @@ pub struct GitInvocation {
     pub chdirs: Vec<String>,
     /// Values of `-c key=value`.
     pub config: Vec<String>,
-    /// A global option ContextGuard cannot account for (e.g. `--git-dir`).
+    /// A global option Crossguard cannot account for (e.g. `--git-dir`).
     pub unsupported: Option<String>,
     pub sub: Option<String>,
     pub args: Vec<String>,
@@ -181,7 +181,7 @@ pub fn expand_alias(dir: &Path, sub: &str, args: &[String]) -> Result<(String, V
         if let Some(shell) = body.strip_prefix('!') {
             if PROTECTED_WORDS.iter().any(|w| shell.contains(w)) {
                 return Err(CgError::Denied(format!(
-                    "git alias {sub:?} runs a shell command that ContextGuard cannot verify; run the Git command directly"
+                    "git alias {sub:?} runs a shell command that Crossguard cannot verify; run the Git command directly"
                 )));
             }
             return Ok((sub, args));
@@ -487,7 +487,7 @@ pub fn commit_author_override(dir: &Path, args: &[String]) -> Result<Option<Stri
             (Some(l), Some(r)) if l < r => a[l + 1..r].trim().to_string(),
             _ => {
                 return Err(CgError::Denied(format!(
-                    "--author {a:?} is not in `Name <email>` form, so ContextGuard cannot verify it"
+                    "--author {a:?} is not in `Name <email>` form, so Crossguard cannot verify it"
                 )))
             }
         };
@@ -525,7 +525,7 @@ pub fn plan(cwd: &Path, args: &[String]) -> Result<Option<Planned>> {
     if let Some(k) = inv.config.iter().find(|k| is_identity_config_key(k)) {
         let key = k.split('=').next().unwrap_or(k);
         return Err(CgError::Denied(format!(
-            "`git -c {key}=...` overrides the Git identity or credentials for one command; ContextGuard does not allow that"
+            "`git -c {key}=...` overrides the Git identity or credentials for one command; Crossguard does not allow that"
         )));
     }
     let Some(sub) = inv.sub.as_deref() else {
@@ -537,7 +537,7 @@ pub fn plan(cwd: &Path, args: &[String]) -> Result<Option<Planned>> {
     };
     if let Some(opt) = &inv.unsupported {
         return Err(CgError::Denied(format!(
-            "`git {opt}` points Git at another repository than the one ContextGuard can check; use `git -C <dir>` or cd into the repository"
+            "`git {opt}` points Git at another repository than the one Crossguard can check; use `git -C <dir>` or cd into the repository"
         )));
     }
     let mut planned = Planned {

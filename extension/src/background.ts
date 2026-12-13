@@ -36,7 +36,7 @@ async function evaluate(tabId: number, url: string, title: string): Promise<void
 
   const shown = verdict.findings.filter((f) => f.level !== "info");
   try {
-    await chrome.tabs.sendMessage(tabId, { kind: "contextguard:findings", findings: shown });
+    await chrome.tabs.sendMessage(tabId, { kind: "crossguard:findings", findings: shown });
   } catch {
     // Content script not ready yet; the next update will deliver it.
   }
@@ -54,7 +54,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   evaluate(tabId, tab.url, tab.title ?? "").catch((e) => {
     // The tab may have closed mid-check; allow a retry on the next update.
     lastEvaluated.delete(tabId);
-    console.warn("ContextGuard: tab check failed", e);
+    console.warn("Crossguard: tab check failed", e);
   });
 });
 
@@ -66,13 +66,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // The popup asks for a re-check after the user assigns a chat.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse): boolean => {
   if (sender.id !== chrome.runtime.id) return false;
-  if (msg?.kind !== "contextguard:recheck" || typeof msg.tabId !== "number") return false;
+  if (msg?.kind !== "crossguard:recheck" || typeof msg.tabId !== "number") return false;
   chrome.tabs
     .get(msg.tabId)
     .then(async (tab) => {
       if (tab.url) await evaluate(msg.tabId, tab.url, tab.title ?? "");
     })
-    .catch((e) => console.warn("ContextGuard: re-check failed", e))
+    .catch((e) => console.warn("Crossguard: re-check failed", e))
     .finally(() => sendResponse(true));
   return true; // keep the channel open for the async response
 });

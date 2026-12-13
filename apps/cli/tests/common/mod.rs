@@ -143,7 +143,7 @@ exit 1
         self.set_login("kirtan-github");
         self.cg_ok(&["workspace", "add", "Personal", kir.to_str().unwrap()]);
         self.set_login("Cyberhet");
-        self.cg_ok(&["workspace", "add", "ContextGuard", het.to_str().unwrap()]);
+        self.cg_ok(&["workspace", "add", "Crossguard", het.to_str().unwrap()]);
         (het, kir)
     }
 
@@ -179,7 +179,7 @@ exit 1
         self.cg_ok(&[
             "workspace",
             "git",
-            "ContextGuard",
+            "Crossguard",
             "--email",
             "het@example.com",
             "--remote",

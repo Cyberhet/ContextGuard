@@ -5,7 +5,7 @@
 //! not the person at the keyboard. Anyone who can use this OS account can use
 //! its gh login. For real separation between people, use separate OS accounts.
 //!
-//! ContextGuard never reads, stores or prints the token itself.
+//! Crossguard never reads, stores or prints the token itself.
 
 use crate::error::{CgError, Result};
 use crate::ids;
@@ -128,7 +128,7 @@ pub fn resolve_profile<'a>(state: &'a State, identity: &IdentityStatus) -> Resul
         .collect();
     match matches.as_slice() {
         [] => Err(CgError::Identity(format!(
-            "GitHub account {login} is not mapped to any ContextGuard profile"
+            "GitHub account {login} is not mapped to any Crossguard profile"
         ))),
         [p] if !p.enabled => Err(CgError::Denied(format!("profile {} is disabled", p.name))),
         [p] => Ok(p),

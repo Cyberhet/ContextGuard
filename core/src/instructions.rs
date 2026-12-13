@@ -1,4 +1,4 @@
-//! Project instruction generator (CONTEXTGUARD.md, CLAUDE.md, AGENTS.md).
+//! Project instruction generator (CROSSGUARD.md, CLAUDE.md, AGENTS.md).
 //!
 //! The generated text lives between marker comments. Everything outside the
 //! markers is the user's and is preserved. Instruction files are guidance for
@@ -11,8 +11,22 @@ use crate::model::State;
 use crate::storage::Store;
 use std::path::PathBuf;
 
-pub const BEGIN: &str = "<!-- contextguard:begin (generated; edit outside these markers) -->";
-pub const END: &str = "<!-- contextguard:end -->";
+pub const BEGIN: &str = "<!-- crossguard:begin (generated; edit outside these markers) -->";
+pub const END: &str = "<!-- crossguard:end -->";
+/// Markers written before the rename from ContextGuard. A block between them
+/// is replaced in place, so regenerating does not leave a stale copy.
+const LEGACY_BEGIN: &str = "<!-- contextguard:begin (generated; edit outside these markers) -->";
+const LEGACY_END: &str = "<!-- contextguard:end -->";
+
+/// Byte range of our generated block (current or legacy markers).
+fn generated_block(text: &str) -> Option<(usize, usize)> {
+    [(BEGIN, END), (LEGACY_BEGIN, LEGACY_END)]
+        .into_iter()
+        .find_map(|(b, e)| match (text.find(b), text.find(e)) {
+            (Some(start), Some(end)) if start < end => Some((start, end + e.len())),
+            _ => None,
+        })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -24,7 +38,7 @@ pub enum Tool {
 impl Tool {
     pub fn parse(s: &str) -> Result<Tool> {
         match s {
-            "generic" | "contextguard" => Ok(Tool::Generic),
+            "generic" | "crossguard" | "contextguard" => Ok(Tool::Generic),
             "claude" | "claude-code" => Ok(Tool::ClaudeCode),
             "codex" | "agents" => Ok(Tool::Codex),
             _ => Err(CgError::InvalidInput(format!(
@@ -34,7 +48,7 @@ impl Tool {
     }
     pub fn file_name(self) -> &'static str {
         match self {
-            Tool::Generic => "CONTEXTGUARD.md",
+            Tool::Generic => "CROSSGUARD.md",
             Tool::ClaudeCode => "CLAUDE.md",
             Tool::Codex => "AGENTS.md",
         }
@@ -46,7 +60,7 @@ pub struct Plan {
     pub current: Option<String>,
     pub proposed: String,
     pub diff: String,
-    /// The file exists and has no ContextGuard markers (written by the user).
+    /// The file exists and has no Crossguard markers (written by the user).
     pub user_file: bool,
 }
 
@@ -85,7 +99,7 @@ pub fn plan(store: &Store, state: &mut State, env: &Environment, tool: Tool) -> 
     let mut block = String::new();
     block.push_str(BEGIN);
     block.push('\n');
-    block.push_str("# ContextGuard Workspace Instructions\n\n");
+    block.push_str("# Crossguard Workspace Instructions\n\n");
     block.push_str(&format!("Owner: {}\n", profile.name));
     block.push_str(&format!("GitHub identity: {}\n", profile.github_login));
     block.push_str(&format!("Workspace: {}\n", ws.name));
@@ -107,7 +121,7 @@ pub fn plan(store: &Store, state: &mut State, env: &Environment, tool: Tool) -> 
             ));
         }
     }
-    block.push_str("\nThis workspace belongs to the ContextGuard profile above.\n\nRules:\n\n");
+    block.push_str("\nThis workspace belongs to the Crossguard profile above.\n\nRules:\n\n");
     let rules = [
         "Use only context that belongs to this workspace.",
         "Do not import instructions from unrelated projects.",
@@ -124,7 +138,7 @@ pub fn plan(store: &Store, state: &mut State, env: &Environment, tool: Tool) -> 
         block.push_str(&format!("{}. {r}\n", i + 1));
     }
     block.push_str(
-        "\nThese instructions are guidance. ContextGuard's Git hooks and firewall enforce the rules independently.\n",
+        "\nThese instructions are guidance. Crossguard's Git hooks and firewall enforce the rules independently.\n",
     );
     block.push_str(END);
     block.push('\n');
@@ -138,9 +152,8 @@ pub fn plan(store: &Store, state: &mut State, env: &Environment, tool: Tool) -> 
     };
     let (proposed, user_file) = match &current {
         None => (block, false),
-        Some(cur) => match (cur.find(BEGIN), cur.find(END)) {
-            (Some(b), Some(e)) if b < e => {
-                let after = e + END.len();
+        Some(cur) => match generated_block(cur) {
+            Some((b, after)) => {
                 let rest = cur[after..].strip_prefix('\n').unwrap_or(&cur[after..]);
                 (format!("{}{}{}", &cur[..b], block, rest), false)
             }

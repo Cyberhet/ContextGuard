@@ -33,7 +33,7 @@ fn unknown_account_fails_closed() {
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--confirm-profile",
         "Het",
     ]);
@@ -85,7 +85,7 @@ fn disabled_profile_cannot_start_session() {
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--confirm-profile",
         "Het",
     ]);
@@ -241,7 +241,7 @@ fn wrong_confirmation_creates_no_session() {
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--confirm-profile",
         "Kirtan",
     ]);
@@ -255,7 +255,7 @@ fn identity_change_suspends_session_and_blocks_context() {
     let (het, _) = e.two_profiles();
     let f = het.join("notes.md");
     std::fs::write(&f, "SECRET-HET-NOTE").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
     assert!(e
         .cg_ok(&["context", "show", &id])
@@ -280,7 +280,7 @@ fn ended_session_revokes_access() {
     let (het, _) = e.two_profiles();
     let f = het.join("n.md");
     std::fs::write(&f, "TOPSECRET").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
     e.cg_ok(&["session", "end"]);
     let o = e.cg(&["context", "show", &id]);
@@ -292,7 +292,7 @@ fn ended_session_revokes_access() {
 fn expired_session_is_rejected() {
     let e = Env::new("ses-exp");
     e.two_profiles();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     // Rewrite the expiry into the past.
     let st = e.state();
     let re_from = st.find("\"expires_at\": ").unwrap();
@@ -308,12 +308,12 @@ fn expired_session_is_rejected() {
 fn second_session_requires_explicit_end() {
     let e = Env::new("ses-two");
     e.two_profiles();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let o = e.cg(&[
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--confirm-profile",
         "Het",
     ]);
@@ -324,7 +324,7 @@ fn second_session_requires_explicit_end() {
 fn tampered_session_owner_is_rejected() {
     let e = Env::new("ses-tamper");
     e.two_profiles();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     // An attacker edits the session to point at Kirtan's workspace.
     let st = e.state();
     let v: serde_json::Value = serde_json::from_str(&st).unwrap();
@@ -368,7 +368,7 @@ fn profile_a_cannot_read_profile_b_context() {
     e.cg_ok(&["session", "end"]);
 
     e.set_login("Cyberhet");
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     for args in [vec!["context", "show", &id], vec!["context", "delete", &id]] {
         let o = e.cg(&args);
         assert_eq!(o.status.code(), Some(3), "{args:?}");
@@ -407,7 +407,7 @@ fn cannot_copy_file_from_other_profiles_workspace() {
     let (_het, kir) = e.two_profiles();
     let f = kir.join("secret.md");
     std::fs::write(&f, "KIRTAN-FILE").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let o = e.cg(&["context", "add", "--file", f.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(3));
     assert!(!e.state().contains("ctx_"));
@@ -421,7 +421,7 @@ fn workspace_context_does_not_leak_to_other_workspace() {
     e.cg_ok(&["workspace", "add", "College", college.to_str().unwrap()]);
     let f = het.join("cg.md");
     std::fs::write(&f, "CG-ONLY").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
     e.cg_ok(&["session", "end"]);
     e.start_session("Het", "College");
@@ -436,7 +436,7 @@ fn read_only_context_cannot_be_modified() {
     let (het, _) = e.two_profiles();
     let f = het.join("ro.md");
     std::fs::write(&f, "v1").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&[
         "context",
         "add",
@@ -460,7 +460,7 @@ fn browser_destination_denied_by_default_policy() {
     let (het, _) = e.two_profiles();
     let f = het.join("d.md");
     std::fs::write(&f, "x").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
     assert_eq!(
         e.cg(&["firewall", "check", "--context", &id, "--dest", "browser"])
@@ -486,7 +486,7 @@ fn unconfirmed_session_cannot_delete() {
         "session",
         "start",
         "--workspace",
-        "ContextGuard",
+        "Crossguard",
         "--no-confirm",
     ]);
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
@@ -521,11 +521,11 @@ fn chat_ownership_and_reassignment() {
     e.cg_ok(&["session", "end"]);
 
     e.set_login("Cyberhet");
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     // Het cannot see, steal, or retitle Kirtan's chat.
     assert!(!e.cg_ok(&["chat", "list"]).contains(&chat));
     assert_eq!(
-        e.cg(&["chat", "assign", &chat, "--workspace", "ContextGuard"])
+        e.cg(&["chat", "assign", &chat, "--workspace", "Crossguard"])
             .status
             .code(),
         Some(3)
@@ -552,8 +552,8 @@ fn chat_ownership_and_reassignment() {
 fn uncertain_chats_stay_unassigned() {
     let e = Env::new("chat-class");
     e.two_profiles();
-    e.cg_ok(&["project", "add", "Firewall", "--workspace", "ContextGuard"]);
-    e.start_session("Het", "ContextGuard");
+    e.cg_ok(&["project", "add", "Firewall", "--workspace", "Crossguard"]);
+    e.start_session("Het", "Crossguard");
     e.cg_ok(&[
         "chat",
         "register",
@@ -632,7 +632,7 @@ fn concurrent_commands_do_not_lose_writes() {
         children.push(
             e.command(
                 env!("CARGO_BIN_EXE_cg"),
-                &["project", "add", &name, "--workspace", "ContextGuard"],
+                &["project", "add", &name, "--workspace", "Crossguard"],
                 None,
             )
             .spawn()
@@ -663,7 +663,7 @@ fn audit_log_never_contains_context_content() {
     let (het, _) = e.two_profiles();
     let f = het.join("s.md");
     std::fs::write(&f, "AUDIT-SHOULD-NOT-SEE").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
     e.cg_ok(&["context", "show", &id]);
     let log = std::fs::read_to_string(e.home.join("audit.log")).unwrap();
@@ -679,7 +679,7 @@ fn context_update_cannot_copy_from_other_profiles_workspace() {
     std::fs::write(&secret, "KIRTAN-FILE").unwrap();
     let mine = het.join("mine.md");
     std::fs::write(&mine, "MINE").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", mine.to_str().unwrap()]));
     let o = e.cg(&["context", "update", &id, "--file", secret.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(3), "{}", all(&o));
@@ -716,7 +716,7 @@ fn context_cannot_be_copied_out_of_the_data_directory() {
         .join(format!("{id}.txt"));
 
     e.set_login("Cyberhet");
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let o = e.cg(&["context", "add", "--file", stored.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(3), "{}", all(&o));
     assert_eq!(e.cg_ok(&["context", "list"]).matches("ctx_").count(), 0);
@@ -728,7 +728,7 @@ fn removing_a_workspace_deletes_its_stored_context() {
     let (het, _) = e.two_profiles();
     let f = het.join("notes.md");
     std::fs::write(&f, "NOTES").unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
     let v: serde_json::Value = serde_json::from_str(&e.state()).unwrap();
     let owner = v["contexts"][0]["owner_profile_id"]
@@ -746,9 +746,9 @@ fn removing_a_workspace_deletes_its_stored_context() {
     e.cg_ok(&[
         "workspace",
         "remove",
-        "ContextGuard",
+        "Crossguard",
         "--confirm",
-        "ContextGuard",
+        "Crossguard",
     ]);
     assert!(!stored.exists(), "content must not be left behind");
     assert!(f.exists(), "the user's own file is untouched");
@@ -776,7 +776,7 @@ fn instruction_file_symlinks_are_refused() {
     let target = kir.join("private.md");
     std::fs::write(&target, "KIRTAN-PRIVATE").unwrap();
     std::os::unix::fs::symlink(&target, het.join("CLAUDE.md")).unwrap();
-    e.start_session("Het", "ContextGuard");
+    e.start_session("Het", "Crossguard");
     let o = e.cg(&[
         "instructions",
         "generate",

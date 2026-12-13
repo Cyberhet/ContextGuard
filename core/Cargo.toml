@@ -1,6 +1,6 @@
 [package]
-name = "contextguard-core"
-description = "Authorization firewall and identity engine for ContextGuard"
+name = "crossguard-core"
+description = "Authorization firewall and identity engine for Crossguard"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

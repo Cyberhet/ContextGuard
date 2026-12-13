@@ -1,13 +1,13 @@
-# ContextGuard plugin for Claude Code
+# Crossguard plugin for Claude Code
 
 Adds a `PreToolUse` hook on Bash tool calls. Before Claude Code runs `git commit`,
 `git push`, `git fetch`, `git pull` or `gh pr create`, the hook runs the same Git
 identity firewall as `cg git check`. If the GitHub account, commit author, remote,
-branch or ContextGuard session is wrong, the tool call is denied and Claude is told why.
+branch or Crossguard session is wrong, the tool call is denied and Claude is told why.
 Commands that change identity (`gh auth switch/login/logout/setup-git`,
 `git config user.* / credential.* / url.* / remote.* / core.hooksPath`) are always denied.
 
-It also adds `/contextguard:status`.
+It also adds `/crossguard:status`.
 
 ## Install
 
@@ -15,7 +15,7 @@ It also adds `/contextguard:status`.
 2. In Claude Code:
    ```
    /plugin marketplace add /path/to/ContextGuard/integrations/claude_code
-   /plugin install contextguard@contextguard-local
+   /plugin install crossguard@crossguard-local
    ```
 3. In the repository: `cg session start --workspace <name>`.
 
@@ -32,6 +32,6 @@ It also adds `/contextguard:status`.
 
 ## Disclaimer
 
-ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+Crossguard is an independent open-source project. It is not affiliated with, sponsored by, or
 endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
 of their respective owners and are named only to describe compatibility.

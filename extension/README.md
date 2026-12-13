@@ -1,4 +1,4 @@
-# ContextGuard browser extension (Chromium, Manifest V3)
+# Crossguard browser extension (Chromium, Manifest V3)
 
 TypeScript compiled with `tsc`, no bundler, no runtime dependencies. About 30 KB built.
 
@@ -20,6 +20,6 @@ The extension makes no security decisions. Everything it shows comes from the Ru
 
 ## Disclaimer
 
-ContextGuard is an independent open-source project. It is not affiliated with, sponsored by, or
+Crossguard is an independent open-source project. It is not affiliated with, sponsored by, or
 endorsed by Anthropic, OpenAI or GitHub. Claude, Claude Code, ChatGPT and GitHub are trademarks
 of their respective owners and are named only to describe compatibility.

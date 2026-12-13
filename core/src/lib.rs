@@ -1,4 +1,4 @@
-//! ContextGuard core.
+//! Crossguard core.
 //!
 //! Every protected operation (reading registered context, assigning a chat,
 //! writing instruction files, committing or pushing with Git) is decided by
@@ -20,6 +20,7 @@ pub mod model;
 pub mod paths;
 pub mod process;
 pub mod profiles;
+pub mod secrets;
 pub mod sessions;
 pub mod storage;
 pub mod time;

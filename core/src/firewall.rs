@@ -174,7 +174,7 @@ pub fn authorize(state: &State, req: &AccessRequest, env: &Environment) -> Decis
     let Some(session_id) = req.session_id else {
         return deny(
             Check::SessionValid,
-            "no active ContextGuard session (run `cg session start`)",
+            "no active Crossguard session (run `cg session start`)",
         );
     };
     let Some(session) = state.session(session_id) else {

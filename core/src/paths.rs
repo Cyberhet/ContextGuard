@@ -3,12 +3,15 @@
 use crate::error::{CgError, Result};
 use std::path::{Path, PathBuf};
 
-/// Where ContextGuard keeps its state.
+/// Where Crossguard keeps its state.
 ///
 /// `CG_HOME` overrides the default (used by tests and for portable installs).
-/// Defaults: macOS `~/Library/Application Support/ContextGuard`,
-/// Linux `$XDG_DATA_HOME/contextguard` or `~/.local/share/contextguard`,
-/// Windows `%APPDATA%\ContextGuard`.
+/// Defaults: macOS `~/Library/Application Support/Crossguard`,
+/// Linux `$XDG_DATA_HOME/crossguard` or `~/.local/share/crossguard`,
+/// Windows `%APPDATA%\Crossguard`.
+///
+/// Installs from before the rename keep their data where it is: when only the
+/// old `ContextGuard` directory exists, it is used.
 pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("CG_HOME") {
         let p = PathBuf::from(dir);
@@ -19,19 +22,32 @@ pub fn data_dir() -> Result<PathBuf> {
         }
         return Ok(p);
     }
+    let (new, legacy) = default_dirs()?;
+    Ok(if !new.exists() && legacy.exists() {
+        legacy
+    } else {
+        new
+    })
+}
+
+/// (current default, default before the rename from ContextGuard).
+fn default_dirs() -> Result<(PathBuf, PathBuf)> {
     if cfg!(target_os = "windows") {
         let appdata =
             std::env::var_os("APPDATA").ok_or_else(|| CgError::Io("APPDATA is not set".into()))?;
-        return Ok(PathBuf::from(appdata).join("ContextGuard"));
+        let base = PathBuf::from(appdata);
+        return Ok((base.join("Crossguard"), base.join("ContextGuard")));
     }
     let home = home_dir()?;
     if cfg!(target_os = "macos") {
-        return Ok(home.join("Library/Application Support/ContextGuard"));
+        let base = home.join("Library/Application Support");
+        return Ok((base.join("Crossguard"), base.join("ContextGuard")));
     }
-    match std::env::var_os("XDG_DATA_HOME") {
-        Some(x) if Path::new(&x).is_absolute() => Ok(PathBuf::from(x).join("contextguard")),
-        _ => Ok(home.join(".local/share/contextguard")),
-    }
+    let base = match std::env::var_os("XDG_DATA_HOME") {
+        Some(x) if Path::new(&x).is_absolute() => PathBuf::from(x),
+        _ => home.join(".local/share"),
+    };
+    Ok((base.join("crossguard"), base.join("contextguard")))
 }
 
 pub fn home_dir() -> Result<PathBuf> {

@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// All recoverable errors in ContextGuard.
+/// All recoverable errors in Crossguard.
 ///
 /// `Denied` is special: it means the firewall refused an operation. Front ends
 /// must treat it as a security failure and exit non-zero.

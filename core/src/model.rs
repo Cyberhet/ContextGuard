@@ -187,7 +187,7 @@ impl Platform {
 pub enum Classification {
     /// The user explicitly assigned it.
     Confirmed,
-    /// ContextGuard suggests a project but nothing is assigned until confirmed.
+    /// Crossguard suggests a project but nothing is assigned until confirmed.
     Suggested,
     Unassigned,
 }

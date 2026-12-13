@@ -1,10 +1,10 @@
 {
-  "name": "contextguard-local",
-  "owner": { "name": "ContextGuard contributors" },
+  "name": "crossguard-local",
+  "owner": { "name": "Crossguard contributors" },
   "plugins": [
     {
-      "name": "contextguard",
-      "source": "./contextguard",
+      "name": "crossguard",
+      "source": "./crossguard",
       "description": "Git identity firewall for Claude Code, powered by the cg CLI"
     }
   ]

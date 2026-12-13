@@ -4,7 +4,7 @@
 //
 // Everything happens in a temp directory: a fake `gh` (so the GitHub identity
 // can be switched), a temp CG_HOME, a temp HOME and a temp Chrome profile.
-// Your real browser profile and ContextGuard data are not touched.
+// Your real browser profile and Crossguard data are not touched.
 // claude.ai is NOT contacted: requests to it are answered locally with a
 // stand-in page so the content script and service worker run for real.
 import puppeteer from "puppeteer-core";
@@ -44,7 +44,7 @@ const login = (who) => writeFileSync(env.FAKE_GH_LOGIN_FILE, who + "\n");
 const cg = (...args) => execFileSync(cgBin, args, { env, encoding: "utf8" });
 const ws = (n) => { const d = join(tmp, n); mkdirSync(d, { recursive: true }); return d; };
 
-// Kirtan opens a private chat; later Het works in ContextGuard.
+// Kirtan opens a private chat; later Het works in Crossguard.
 cg("init");
 cg("profile", "add", "Het", "--github", "Cyberhet");
 cg("profile", "add", "Kirtan", "--github", "kirtan-github");
@@ -54,11 +54,11 @@ cg("session", "start", "--workspace", "Personal", "--confirm-profile", "Kirtan")
 cg("chat", "register", "--platform", "claude", "--url", "https://claude.ai/chat/kirtan-budget-1", "--title", "Kirtan budget planning");
 cg("session", "end");
 login("Cyberhet");
-cg("workspace", "add", "ContextGuard", ws("contextguard"));
-cg("project", "add", "Firewall", "--workspace", "ContextGuard");
-cg("project", "add", "Extension", "--workspace", "ContextGuard");
-cg("workspace", "git", "ContextGuard", "--email", "het@example.com", "--remote", "github.com/Cyberhet/ContextGuard");
-cg("session", "start", "--workspace", "ContextGuard", "--project", "Firewall", "--confirm-profile", "Het");
+cg("workspace", "add", "Crossguard", ws("crossguard"));
+cg("project", "add", "Firewall", "--workspace", "Crossguard");
+cg("project", "add", "Extension", "--workspace", "Crossguard");
+cg("workspace", "git", "Crossguard", "--email", "het@example.com", "--remote", "github.com/Cyberhet/ContextGuard");
+cg("session", "start", "--workspace", "Crossguard", "--project", "Firewall", "--confirm-profile", "Het");
 cg("chat", "register", "--platform", "claude", "--url", "https://claude.ai/chat/fw-design-1", "--title", "Firewall check ordering");
 cg("chat", "register", "--platform", "chatgpt", "--url", "https://chatgpt.com/c/ext-ui-2", "--title", "Extension popup layout");
 cg("chat", "register", "--platform", "claude", "--url", "https://claude.ai/chat/misc-3", "--title", "Weekend trip ideas");
@@ -68,7 +68,7 @@ cg("native", "install", "--extension-id", ID);
 const profile = join(tmp, "chrome-profile");
 mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
 const hostDir = process.platform === "darwin" ? "Library/Application Support/Google/Chrome/NativeMessagingHosts" : ".config/google-chrome/NativeMessagingHosts";
-copyFileSync(join(tmp, hostDir, "com.contextguard.host.json"), join(profile, "NativeMessagingHosts/com.contextguard.host.json"));
+copyFileSync(join(tmp, hostDir, "com.crossguard.host.json"), join(profile, "NativeMessagingHosts/com.crossguard.host.json"));
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -89,7 +89,7 @@ try {
   const text = (id) => popup.$eval(`#${id}`, (e) => e.textContent);
   assert.equal(await text("d-identity"), "Cyberhet");
   assert.equal(await text("d-profile"), "Het");
-  assert.equal(await text("d-workspace"), "ContextGuard");
+  assert.equal(await text("d-workspace"), "Crossguard");
   const chats = await popup.$eval("#chat-list", (e) => e.innerText);
   assert.ok(chats.includes("Firewall check ordering"));
   assert.ok(!chats.includes("Kirtan budget"), "another profile's chat must not be listed");
@@ -99,7 +99,7 @@ try {
 
   // 2. Assigning a chat goes through the host and the firewall.
   await popup.click("#chat-list .primary");
-  await popup.waitForFunction(() => [...document.querySelectorAll(".chat-meta")].some((m) => m.textContent === "claude · ContextGuard / Firewall"), { timeout: 10000 });
+  await popup.waitForFunction(() => [...document.querySelectorAll(".chat-meta")].some((m) => m.textContent === "claude · Crossguard / Firewall"), { timeout: 10000 });
   const state = JSON.parse(readFileSync(join(env.CG_HOME, "state.json"), "utf8"));
   assert.equal(state.chats.find((c) => c.title === "Firewall check ordering").classification, "confirmed");
   await popup.click('[data-tab="security"]');
@@ -111,11 +111,11 @@ try {
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     if (req.url().startsWith("https://claude.ai/")) {
-      req.respond({ status: 200, contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><title>Kirtan budget planning - Claude</title><body style="margin:0;font-family:system-ui;background:#f5f4ef"><div style="padding:130px 80px;color:#555"><h2 style="color:#333">Stand-in page at https://claude.ai/chat/…</h2><p>The real site is not loaded in this test. The banner comes from the ContextGuard extension.</p></div>` });
+      req.respond({ status: 200, contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><title>Kirtan budget planning - Claude</title><body style="margin:0;font-family:system-ui;background:#f5f4ef"><div style="padding:130px 80px;color:#555"><h2 style="color:#333">Stand-in page at https://claude.ai/chat/…</h2><p>The real site is not loaded in this test. The banner comes from the Crossguard extension.</p></div>` });
     } else req.continue();
   });
   await page.goto("https://claude.ai/chat/kirtan-budget-1");
-  await page.waitForSelector("#contextguard-banner", { timeout: 15000 });
+  await page.waitForSelector("#crossguard-banner", { timeout: 15000 });
   await new Promise((r) => setTimeout(r, 400));
   await page.screenshot({ path: join(SHOTS, "banner-conflict.png") });
   const audit = readFileSync(join(env.CG_HOME, "audit.log"), "utf8");

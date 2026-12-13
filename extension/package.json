@@ -1,11 +1,11 @@
 {
-  "name": "contextguard-extension",
+  "name": "crossguard-extension",
   "version": "0.1.0",
-  "description": "ContextGuard Chromium MV3 extension",
+  "description": "Crossguard Chromium MV3 extension",
   "scripts": {
     "build": "tsc -p .",
     "test": "tsc -p . && node --test test/*.test.mjs",
-    "package": "npm run build && zip -r contextguard-extension.zip manifest.json dist popup",
+    "package": "npm run build && zip -r crossguard-extension.zip manifest.json dist popup",
     "e2e": "tsc -p . && node test/e2e/run.mjs"
   },
   "license": "Apache-2.0",

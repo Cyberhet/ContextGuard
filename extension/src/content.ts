@@ -7,15 +7,15 @@ interface CgFinding {
   message: string;
 }
 
-const BANNER_ID = "contextguard-banner";
+const BANNER_ID = "crossguard-banner";
 const WARNING_TEXT = [
-  "CONTEXTGUARD WARNING:",
+  "CROSSGUARD WARNING:",
   "",
   "A possible project or identity mismatch has been detected.",
   "Please stop using unrelated project instructions.",
   "Do not merge information from another profile or workspace.",
   "Ask the user to verify the active identity and workspace.",
-  "ContextGuard requires authorization before accessing protected context.",
+  "Crossguard requires authorization before accessing protected context.",
 ].join("\n");
 
 function render(findings: CgFinding[]): void {
@@ -41,7 +41,7 @@ function render(findings: CgFinding[]): void {
   bar.setAttribute("role", "alert");
   const title = document.createElement("div");
   title.className = "title";
-  title.textContent = block ? "ContextGuard security alert" : "ContextGuard warning";
+  title.textContent = block ? "Crossguard security alert" : "Crossguard warning";
   bar.appendChild(title);
   for (const f of findings) {
     const p = document.createElement("div");
@@ -67,7 +67,7 @@ function render(findings: CgFinding[]): void {
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (sender.id !== chrome.runtime.id) return;
-  if (msg?.kind === "contextguard:findings" && Array.isArray(msg.findings)) {
+  if (msg?.kind === "crossguard:findings" && Array.isArray(msg.findings)) {
     render(msg.findings as CgFinding[]);
   }
 });
