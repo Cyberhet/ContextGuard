@@ -112,12 +112,19 @@ fn is_zero(s: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteKind {
     Https,
-    Ssh { host: String },
+    Ssh {
+        host: String,
+        /// User from the URL (`git` in `git@github.com:o/r`). None: ssh config decides.
+        user: Option<String>,
+        port: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedRemote {
     pub kind: RemoteKind,
+    /// Lowercase host, without user or port.
+    pub host: String,
     /// `host/owner/repo`, lowercase, no `.git`.
     pub normalized: String,
     pub has_credentials: bool,
@@ -129,24 +136,19 @@ pub fn parse_remote(url: &str) -> Result<ParsedRemote> {
     let (kind, authority, path) = if let Some(rest) = url.strip_prefix("https://") {
         let (auth, path) = rest.split_once('/').ok_or_else(bad)?;
         (RemoteKind::Https, auth, path)
-    } else if let Some(rest) = url.strip_prefix("ssh://") {
+    } else if let Some(rest) = url
+        .strip_prefix("ssh://")
+        .or_else(|| url.strip_prefix("git+ssh://"))
+        .or_else(|| url.strip_prefix("ssh+git://"))
+    {
         let (auth, path) = rest.split_once('/').ok_or_else(bad)?;
-        (
-            RemoteKind::Ssh {
-                host: String::new(),
-            },
-            auth,
-            path,
-        )
+        (ssh_placeholder(), auth, path)
     } else if !url.contains("://") && url.contains(':') {
         let (auth, path) = url.split_once(':').ok_or_else(bad)?;
-        (
-            RemoteKind::Ssh {
-                host: String::new(),
-            },
-            auth,
-            path,
-        )
+        if auth.contains('/') {
+            return Err(bad()); // a local path such as ./a:b
+        }
+        (ssh_placeholder(), auth, path)
     } else {
         return Err(bad());
     };
@@ -154,12 +156,20 @@ pub fn parse_remote(url: &str) -> Result<ParsedRemote> {
         Some((u, h)) => (Some(u), h),
         None => (None, authority),
     };
-    let host = hostport
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if host.is_empty() {
+    let (host, port) = match hostport.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (hostport, None),
+    };
+    let host = host.to_ascii_lowercase();
+    if host.is_empty()
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
+    {
+        return Err(bad());
+    }
+    let port = port.filter(|p| !p.is_empty());
+    if port.is_some_and(|p| !p.chars().all(|c| c.is_ascii_digit())) {
         return Err(bad());
     }
     // https://user:token@host or https://token@host carries a secret in the URL.
@@ -174,13 +184,35 @@ pub fn parse_remote(url: &str) -> Result<ParsedRemote> {
     };
     let kind = match kind {
         RemoteKind::Https => RemoteKind::Https,
-        RemoteKind::Ssh { .. } => RemoteKind::Ssh { host: host.clone() },
+        RemoteKind::Ssh { .. } => {
+            let user = userinfo.map(str::to_string);
+            if user
+                .as_deref()
+                .is_some_and(|u| u.is_empty() || u.starts_with('-') || u.contains(':'))
+            {
+                return Err(bad());
+            }
+            RemoteKind::Ssh {
+                host: host.clone(),
+                user,
+                port: port.map(str::to_string),
+            }
+        }
     };
     Ok(ParsedRemote {
         kind,
         normalized: format!("{host}/{owner}/{repo}").to_ascii_lowercase(),
+        host,
         has_credentials,
     })
+}
+
+fn ssh_placeholder() -> RemoteKind {
+    RemoteKind::Ssh {
+        host: String::new(),
+        user: None,
+        port: None,
+    }
 }
 
 /// Accept `github.com/Owner/Repo` or any URL form; return the normalized form.
@@ -197,13 +229,16 @@ pub fn normalize_expected_remote(input: &str) -> Result<String> {
     parse_remote(&format!("https://{input}")).map(|p| p.normalized)
 }
 
-/// Remove userinfo so a token in a URL is never printed or logged.
+/// Remove userinfo so a token in a URL is never printed or logged. Applies to
+/// every `scheme://user:secret@host` form (https, http, ssh, ...).
 pub fn redact_url(url: &str) -> String {
-    if let Some(rest) = url.strip_prefix("https://") {
-        if let Some((auth, path)) = rest.split_once('/') {
-            if let Some((_, host)) = auth.rsplit_once('@') {
-                return format!("https://***@{host}/{path}");
-            }
+    if let Some((scheme, rest)) = url.split_once("://") {
+        let (auth, path) = match rest.find(['/', '?', '#']) {
+            Some(i) => (&rest[..i], &rest[i..]),
+            None => (rest, ""),
+        };
+        if let Some((_, host)) = auth.rsplit_once('@') {
+            return format!("{scheme}://***@{host}{path}");
         }
     }
     url.to_string()
@@ -244,8 +279,12 @@ pub struct GitRequest<'a> {
     pub remote: Option<&'a str>,
     /// Remote URL as git passes it to pre-push. Looked up from config when None.
     pub remote_url: Option<&'a str>,
-    /// Refs being pushed (pre-push stdin). Empty in wrapper mode: the current branch is used.
+    /// Refs being pushed: pre-push stdin, or [`crate::git_cmd::push_refs`]
+    /// for a wrapper. Empty: the current branch.
     pub refs: &'a [PushRef],
+    /// Author email decided by the command line (`git commit --author`,
+    /// `--amend`). None: Git's normal resolution.
+    pub author_override: Option<&'a str>,
     pub destination: Destination,
 }
 
@@ -254,10 +293,26 @@ struct RepoFacts {
     root: PathBuf,
     author_name: Option<String>,
     author_email: Option<String>,
+    committer_email: Option<String>,
     branch: Option<String>,
     remote_name: Option<String>,
     remote_url: Option<String>,
-    credential_helpers: Vec<String>,
+}
+
+/// `Name <email> 1700000000 +0000` -> (name, email)
+fn split_ident(ident: &str) -> Option<(String, String)> {
+    let l = ident.find('<')?;
+    let r = ident[l..].find('>')? + l;
+    Some((
+        ident[..l].trim().to_string(),
+        ident[l + 1..r].trim().to_string(),
+    ))
+}
+
+/// The identity Git itself would record (`git var`), so environment
+/// variables, `author.*`, `committer.*`, `user.*` and `EMAIL` all count.
+fn git_ident(root: &Path, which: &str) -> Result<Option<(String, String)>> {
+    Ok(process::git(root, &["var", which])?.and_then(|i| split_ident(&i)))
 }
 
 fn gather(req: &GitRequest) -> Result<RepoFacts> {
@@ -266,13 +321,18 @@ fn gather(req: &GitRequest) -> Result<RepoFacts> {
         CgError::InvalidInput(format!("{} is not inside a Git repository", dir.display()))
     })?;
     let root = std::fs::canonicalize(&root)?;
-    // Environment overrides take precedence over config, exactly as in git.
-    let author_name = std::env::var("GIT_AUTHOR_NAME")
-        .ok()
-        .or(process::git(&root, &["config", "user.name"])?);
-    let author_email = std::env::var("GIT_AUTHOR_EMAIL")
-        .ok()
-        .or(process::git(&root, &["config", "user.email"])?);
+    // Ask Git for the identity it would use, so every override counts.
+    let author = git_ident(&root, "GIT_AUTHOR_IDENT")?;
+    let committer = git_ident(&root, "GIT_COMMITTER_IDENT")?;
+    let author_name = author
+        .as_ref()
+        .map(|a| a.0.clone())
+        .filter(|n| !n.is_empty());
+    let author_email = match req.author_override {
+        Some(e) => Some(e.to_string()),
+        None => author.map(|a| a.1).filter(|e| !e.is_empty()),
+    };
+    let committer_email = committer.map(|c| c.1).filter(|e| !e.is_empty());
     let branch = process::git(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     let remote_name = match req.remote {
         Some(r) => Some(r.to_string()),
@@ -284,6 +344,8 @@ fn gather(req: &GitRequest) -> Result<RepoFacts> {
     };
     let remote_url = match (req.remote_url, &remote_name) {
         (Some(u), _) => Some(u.to_string()),
+        // `git push https://host/o/r` names a URL instead of a remote.
+        (None, Some(name)) if crate::git_cmd::looks_like_url(name) => Some(name.clone()),
         (None, Some(name)) => {
             // pushurl wins over url for pushes, as in git.
             let push = if req.op == GitOp::Push {
@@ -298,27 +360,148 @@ fn gather(req: &GitRequest) -> Result<RepoFacts> {
         }
         _ => None,
     };
-    let mut credential_helpers = Vec::new();
-    for key in ["credential.https://github.com.helper", "credential.helper"] {
-        if let Some(v) = process::git(&root, &["config", "--get-all", key])? {
-            credential_helpers.extend(v.lines().map(str::to_string));
-        }
-    }
     Ok(RepoFacts {
         root,
         author_name,
         author_email,
+        committer_email,
         branch,
         remote_name,
         remote_url,
-        credential_helpers,
     })
+}
+
+/// The credential helpers Git would ask for `url`, in order.
+///
+/// Git reads every `credential.helper` and `credential.<pattern>.helper` that
+/// applies to the URL, in config order (system, global, local, worktree,
+/// command line); an empty value clears the list so far. The first helper
+/// that answers supplies the credentials.
+fn credential_helpers(root: &Path, url: &str) -> Result<Vec<String>> {
+    let out = process::git(
+        root,
+        &[
+            "config",
+            "--null",
+            "--get-regexp",
+            r"^credential\..*helper$",
+        ],
+    )?
+    .unwrap_or_default();
+    let mut helpers = Vec::new();
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+        let Some(middle) = key
+            .strip_prefix("credential.")
+            .and_then(|k| k.strip_suffix("helper"))
+        else {
+            continue;
+        };
+        let pattern = middle.strip_suffix('.').unwrap_or(middle);
+        if !pattern.is_empty() && !credential_url_matches(pattern, url) {
+            continue;
+        }
+        if value.trim().is_empty() {
+            helpers.clear();
+        } else {
+            helpers.push(value.trim().to_string());
+        }
+    }
+    Ok(helpers)
+}
+
+/// Git's `credential.<url>` matching: same scheme (if given), host (with `*`
+/// label wildcards), port and user, and a path prefix if the pattern has one.
+/// Unparseable patterns are treated as matching, which can only make the
+/// check stricter.
+pub fn credential_url_matches(pattern: &str, url: &str) -> bool {
+    fn split(u: &str) -> Option<(Option<&str>, Option<&str>, &str, &str)> {
+        let (scheme, rest) = match u.split_once("://") {
+            Some((s, r)) => (Some(s), r),
+            None => (None, u),
+        };
+        let (auth, path) = match rest.find('/') {
+            Some(i) => (&rest[..i], rest[i..].trim_matches('/')),
+            None => (rest, ""),
+        };
+        let (user, host) = match auth.rsplit_once('@') {
+            Some((u, h)) => (Some(u), h),
+            None => (None, auth),
+        };
+        if host.is_empty() {
+            return None;
+        }
+        Some((scheme, user, host, path))
+    }
+    fn glob(p: &str, s: &str) -> bool {
+        match p.split_once('*') {
+            None => p == s,
+            Some((a, b)) => s.len() >= a.len() + b.len() && s.starts_with(a) && s.ends_with(b),
+        }
+    }
+    let (Some(p), Some(u)) = (split(pattern), split(url)) else {
+        return true;
+    };
+    if let (Some(ps), Some(us)) = (p.0, u.0) {
+        if !ps.eq_ignore_ascii_case(us) {
+            return false;
+        }
+    }
+    if p.1.is_some() && p.1 != u.1 {
+        return false;
+    }
+    let ph = p.2.to_ascii_lowercase();
+    let uh = u.2.to_ascii_lowercase();
+    let (ph_host, ph_port) = ph
+        .split_once(':')
+        .map_or((ph.as_str(), None), |(h, p)| (h, Some(p)));
+    let (uh_host, uh_port) = uh
+        .split_once(':')
+        .map_or((uh.as_str(), None), |(h, p)| (h, Some(p)));
+    if ph_port.is_some() && ph_port != uh_port {
+        return false;
+    }
+    let pl: Vec<&str> = ph_host.split('.').collect();
+    let ul: Vec<&str> = uh_host.split('.').collect();
+    if pl.len() != ul.len() || !pl.iter().zip(&ul).all(|(a, b)| glob(a, b)) {
+        return false;
+    }
+    let pp = p.3.trim_end_matches(".git");
+    let up = u.3.trim_end_matches(".git");
+    pp.is_empty() || up == pp || up.starts_with(&format!("{pp}/"))
+}
+
+/// Is this helper exactly the GitHub CLI (`!/path/to/gh auth git-credential`)?
+/// Anything more (extra shell commands, a different program) is not.
+fn is_gh_helper(helper: &str) -> bool {
+    let Some(cmd) = helper.trim().strip_prefix('!') else {
+        return false;
+    };
+    let Some(prog) = cmd.trim().strip_suffix("auth git-credential") else {
+        return false;
+    };
+    let prog = prog.trim().trim_matches(|c| c == '"' || c == '\'');
+    if prog.is_empty() || prog.chars().any(|c| ";&|`$<>()\n".contains(c)) {
+        return false;
+    }
+    let base = prog.rsplit(['/', '\\']).next().unwrap_or(prog);
+    base == "gh" || base == "gh.exe"
+}
+
+/// The host gh's identity (`gh api user`) refers to.
+fn gh_host() -> String {
+    std::env::var("GH_HOST")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "github.com".into())
+        .to_ascii_lowercase()
 }
 
 /// Which GitHub account will authenticate traffic to this remote?
 /// Returns Err(explanation) when it cannot be determined; callers deny then.
 fn transport_account(
     remote: &ParsedRemote,
+    url: &str,
     facts: &RepoFacts,
     gh_login: Option<&str>,
 ) -> std::result::Result<String, String> {
@@ -330,42 +513,110 @@ fn transport_account(
                         .into(),
                 );
             }
-            // With gh as the credential helper, the active gh account authenticates.
-            // The first configured helper that answers wins, so gh must come first.
-            let first = facts.credential_helpers.iter().find(|h| !h.is_empty());
-            match first {
-                Some(h) if h.contains("gh auth git-credential") => gh_login
+            let gh = gh_host();
+            if remote.host != gh {
+                return Err(format!(
+                    "the verified gh account is for {gh}, but this remote is on {}",
+                    remote.host
+                ));
+            }
+            // The first helper that applies to this URL answers, so it must be gh.
+            let helpers = credential_helpers(&facts.root, &format!("https://{}", url_tail(url)))
+                .map_err(|e| e.to_string())?;
+            match helpers.first() {
+                Some(h) if is_gh_helper(h) => gh_login
                     .map(str::to_string)
                     .ok_or_else(|| "gh is not authenticated".to_string()),
                 Some(h) => Err(format!(
-                    "HTTPS credentials come from {h:?}, which ContextGuard cannot inspect. Run `gh auth setup-git` so the verified gh account is used"
+                    "HTTPS credentials come first from {h:?}, which ContextGuard cannot inspect. Run `gh auth setup-git` so the verified gh account is used"
                 )),
                 None => Err("no credential helper configured; run `gh auth setup-git`".into()),
             }
         }
-        RemoteKind::Ssh { host } => ssh_account(host),
+        RemoteKind::Ssh { host, user, port } => {
+            ssh_account(&facts.root, host, user.as_deref(), port.as_deref())
+        }
     }
 }
 
-/// Ask GitHub which account an SSH key belongs to (`ssh -T git@host`).
-fn ssh_account(host: &str) -> std::result::Result<String, String> {
-    if host.starts_with('-') || host.chars().any(|c| c.is_whitespace()) {
+/// `https://host/path` -> `host/path` (credentials already rejected).
+fn url_tail(url: &str) -> &str {
+    url.split_once("://").map_or(url, |(_, r)| r)
+}
+
+/// How Git runs ssh: `GIT_SSH_COMMAND`, then `core.sshCommand`, then
+/// `GIT_SSH`, then plain `ssh`.
+enum SshProgram {
+    Shell(String),
+    Program(String),
+}
+
+fn ssh_program(root: &Path) -> std::result::Result<SshProgram, String> {
+    let shell = match std::env::var("GIT_SSH_COMMAND")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(c) => Some(c),
+        None => process::git(root, &["config", "core.sshCommand"]).map_err(|e| e.to_string())?,
+    };
+    let (prog, first_word) = match shell {
+        Some(cmd) => {
+            let first = cmd.split_whitespace().next().unwrap_or("").to_string();
+            (SshProgram::Shell(cmd), first)
+        }
+        None => match std::env::var("GIT_SSH").ok().filter(|s| !s.is_empty()) {
+            Some(p) => (SshProgram::Program(p.clone()), p),
+            None => return Ok(SshProgram::Program("ssh".into())),
+        },
+    };
+    // Git speaks OpenSSH options only to an ssh-like program; anything else
+    // (plink, tortoiseplink, a script) may authenticate differently.
+    let base = first_word
+        .trim_matches(|c| c == '"' || c == '\'')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if base == "ssh" || base == "ssh.exe" {
+        Ok(prog)
+    } else {
+        Err(format!(
+            "Git uses {first_word:?} for SSH, which ContextGuard cannot verify; use OpenSSH (e.g. core.sshCommand = \"ssh -i <key>\")"
+        ))
+    }
+}
+
+/// Ask GitHub which account the SSH key Git would use belongs to: run the same
+/// ssh command Git runs, with `-T`, and read the greeting.
+fn ssh_account(
+    root: &Path,
+    host: &str,
+    user: Option<&str>,
+    port: Option<&str>,
+) -> std::result::Result<String, String> {
+    if host.is_empty() || host.starts_with('-') || host.chars().any(|c| c.is_whitespace()) {
         return Err("invalid SSH host".into());
     }
-    let target = format!("git@{host}");
-    let out = process::run(
-        "ssh",
-        &[
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=8",
-            &target,
-        ],
-        None,
-        Duration::from_secs(15),
-    );
+    let target = match user {
+        Some(u) => format!("{u}@{host}"),
+        None => host.to_string(),
+    };
+    let mut args: Vec<&str> = vec!["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"];
+    if let Some(p) = port {
+        args.extend(["-p", p]);
+    }
+    args.push(&target);
+    let program = ssh_program(root)?;
+    let out = match &program {
+        SshProgram::Program(p) => process::run(p, &args, Some(root), Duration::from_secs(15)),
+        // Exactly how Git runs it: sh -c '<command> "$@"' <command> <args>
+        SshProgram::Shell(cmd) => {
+            let script = format!("{cmd} \"$@\"");
+            let mut sh_args: Vec<&str> = vec!["-c", &script, cmd];
+            sh_args.extend(&args);
+            process::run("sh", &sh_args, Some(root), Duration::from_secs(15))
+        }
+    };
     let out = match out {
         Ok(o) => o,
         Err(RunError::NotInstalled) => return Err("ssh is not installed".into()),
@@ -513,8 +764,24 @@ pub fn check(
         );
     }
     if req.op == GitOp::Push {
-        check_branches(&mut report, &policy, &facts, req);
-        check_pushed_authors(&mut report, &policy, &facts, req)?;
+        // A wrapper that did not say what it pushes gets the default push.
+        let computed;
+        let refs: &[PushRef] = if req.refs.is_empty() && req.destination != Destination::GitHook {
+            match crate::git_cmd::push_refs(&facts.root, &Default::default()) {
+                Ok(r) => {
+                    computed = r;
+                    &computed
+                }
+                Err(e) => {
+                    report.push("Refs to push", false, e.to_string());
+                    &[]
+                }
+            }
+        } else {
+            req.refs
+        };
+        check_branches(&mut report, &policy, &facts, refs);
+        check_pushed_authors(&mut report, &policy, &facts, refs)?;
     }
 
     finish(store, state, env, req, report, Some(fw))
@@ -531,6 +798,18 @@ fn check_author(report: &mut GitReport, policy: &GitPolicy, facts: &RepoFacts) {
             format!("expected {}, configured {e}", policy.author_email),
         ),
         None => report.push("Commit author email", false, "user.email is not set"),
+    }
+    // The committer is recorded (and published) too.
+    match &facts.committer_email {
+        Some(e) if e.eq_ignore_ascii_case(&policy.author_email) => {
+            report.push("Committer email", true, e.clone())
+        }
+        Some(e) => report.push(
+            "Committer email",
+            false,
+            format!("expected {}, configured {e}", policy.author_email),
+        ),
+        None => report.push("Committer email", false, "committer email is not set"),
     }
     if let Some(name) = &policy.author_name {
         match &facts.author_name {
@@ -594,7 +873,7 @@ fn check_remote(
     if req.op == GitOp::PullRequest {
         return; // gh itself authenticates PR creation; the gh account check covers it.
     }
-    match transport_account(&parsed, facts, gh_login) {
+    match transport_account(&parsed, url, facts, gh_login) {
         Ok(acct) => {
             let ok = expected.is_some_and(|e| e.eq_ignore_ascii_case(&acct));
             report.push(
@@ -614,17 +893,23 @@ fn check_remote(
     }
 }
 
-fn check_branches(report: &mut GitReport, policy: &GitPolicy, facts: &RepoFacts, req: &GitRequest) {
-    let branches: Vec<String> = if req.refs.is_empty() {
+fn check_branches(report: &mut GitReport, policy: &GitPolicy, facts: &RepoFacts, refs: &[PushRef]) {
+    let branches: Vec<String> = if refs.is_empty() {
         facts.branch.iter().cloned().collect()
     } else {
-        req.refs
-            .iter()
+        refs.iter()
             .filter_map(|r| branch_of(&r.remote_ref).map(str::to_string))
             .collect()
     };
     if policy.push_branches.is_empty() {
         report.push("Branch", true, "any branch allowed");
+        return;
+    }
+    if branches.is_empty()
+        && !refs.is_empty()
+        && refs.iter().all(|r| r.remote_ref.starts_with("refs/tags/"))
+    {
+        report.push("Branch", true, "only tags are pushed");
         return;
     }
     let bad: Vec<&String> = branches
@@ -659,18 +944,19 @@ fn check_pushed_authors(
     report: &mut GitReport,
     policy: &GitPolicy,
     facts: &RepoFacts,
-    req: &GitRequest,
+    refs: &[PushRef],
 ) -> Result<()> {
-    if req.refs.is_empty() {
-        return Ok(()); // wrapper mode: the pre-push hook checks each commit.
+    if refs.is_empty() {
+        return Ok(()); // nothing is pushed
     }
     let mut wrong: Vec<String> = Vec::new();
-    for r in req.refs {
+    for r in refs {
         if is_zero(&r.local_sha) {
             continue; // branch deletion: no commits
         }
         let range;
-        let mut args = vec!["log", "--format=%ae"];
+        // Author and committer of every commit; both end up on GitHub.
+        let mut args = vec!["log", "--format=%ae%n%ce"];
         if is_zero(&r.remote_sha) {
             args.push(&r.local_sha);
             args.push("--not");
@@ -694,7 +980,7 @@ fn check_pushed_authors(
             "Authors of pushed commits",
             false,
             format!(
-                "commits authored by {} (expected {})",
+                "commits authored or committed by {} (expected {})",
                 wrong.join(", "),
                 policy.author_email
             ),
@@ -786,9 +1072,34 @@ pub fn install_hooks(repo_dir: &Path, cg_binary: &Path) -> Result<Vec<PathBuf>> 
     } else {
         root.join(hooks)
     };
+    // A shared core.hooksPath (husky, a global hooks folder) would put our
+    // hooks in front of every repository using it, and they deny everything
+    // outside a registered workspace. Only install inside this repository.
+    let common = process::git(
+        &root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?
+    .ok_or_else(|| CgError::Io("could not locate the Git directory".into()))?;
     std::fs::create_dir_all(&hooks)?;
+    let canon_hooks = std::fs::canonicalize(&hooks)?;
+    let inside = [
+        std::fs::canonicalize(&root)?,
+        std::fs::canonicalize(&common)?,
+    ]
+    .iter()
+    .any(|base| paths::is_within(&canon_hooks, base));
+    if !inside {
+        return Err(CgError::Conflict(format!(
+            "core.hooksPath points to {}, outside this repository; installing there would affect other repositories. Add `{} git hook <name> \"$@\"` to those hooks yourself, or unset core.hooksPath for this repository",
+            canon_hooks.display(),
+            cg_binary.display()
+        )));
+    }
     let bin = cg_binary.display().to_string();
-    if bin.contains('"') || bin.contains('$') || bin.contains('`') || bin.contains('\\') {
+    if bin
+        .chars()
+        .any(|c| matches!(c, '"' | '$' | '`' | '\\') || c.is_control())
+    {
         return Err(CgError::InvalidInput(
             "cg binary path contains characters unsafe for a hook script".into(),
         ));
@@ -837,11 +1148,26 @@ mod tests {
         assert_eq!(
             b.kind,
             RemoteKind::Ssh {
-                host: "github.com".into()
+                host: "github.com".into(),
+                user: Some("git".into()),
+                port: None,
             }
         );
-        let c = parse_remote("ssh://git@github.com:22/Cyberhet/ContextGuard").unwrap();
+        let c = parse_remote("ssh://git@github.com:2222/Cyberhet/ContextGuard").unwrap();
         assert_eq!(c.normalized, "github.com/cyberhet/contextguard");
+        assert_eq!(
+            c.kind,
+            RemoteKind::Ssh {
+                host: "github.com".into(),
+                user: Some("git".into()),
+                port: Some("2222".into()),
+            }
+        );
+        // An ssh config alias without a user: ssh config decides the user.
+        let d = parse_remote("github-work:Cyberhet/ContextGuard").unwrap();
+        assert_eq!(d.normalized, "github-work/cyberhet/contextguard");
+        assert!(parse_remote("./a:b/c").is_err());
+        assert!(parse_remote("git@-oProxyCommand=x:a/b").is_err());
         assert!(parse_remote("file:///tmp/x").is_err());
         assert!(parse_remote("https://github.com/only-owner").is_err());
     }
@@ -853,6 +1179,48 @@ mod tests {
         let shown = redact_url(url);
         assert!(!shown.contains("ghp_secret"));
         assert!(!shown.contains("kirtan"));
+        // Every scheme, not only https.
+        for u in [
+            "http://u:ghp_secret@github.com/a/b",
+            "ssh://u:ghp_secret@github.com/a/b",
+            "https://ghp_secret@github.com",
+        ] {
+            assert!(!redact_url(u).contains("ghp_secret"), "{u}");
+        }
+    }
+
+    #[test]
+    fn credential_patterns_match_like_git() {
+        let u = "https://github.com/Cyberhet/ContextGuard.git";
+        assert!(credential_url_matches("https://github.com", u));
+        assert!(credential_url_matches("github.com", u));
+        assert!(credential_url_matches("https://*.com", u));
+        assert!(credential_url_matches("https://github.com/Cyberhet", u));
+        assert!(!credential_url_matches("https://github.com/other", u));
+        assert!(!credential_url_matches("https://gitlab.com", u));
+        assert!(!credential_url_matches("http://github.com", u));
+        assert!(!credential_url_matches("https://user@github.com", u));
+    }
+
+    #[test]
+    fn only_the_exact_gh_helper_counts() {
+        assert!(is_gh_helper("!gh auth git-credential"));
+        assert!(is_gh_helper("!/opt/homebrew/bin/gh auth git-credential"));
+        assert!(is_gh_helper("!'/usr/local/bin/gh' auth git-credential"));
+        assert!(!is_gh_helper("osxkeychain"));
+        assert!(!is_gh_helper(
+            "!f() { cat ~/.tok; }; f; gh auth git-credential"
+        ));
+        assert!(!is_gh_helper("!/tmp/notgh auth git-credential"));
+    }
+
+    #[test]
+    fn idents_are_split() {
+        assert_eq!(
+            split_ident("Het Shah <het@example.com> 1700000000 +0000"),
+            Some(("Het Shah".into(), "het@example.com".into()))
+        );
+        assert_eq!(split_ident("garbage"), None);
     }
 
     #[test]

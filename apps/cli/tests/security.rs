@@ -670,3 +670,122 @@ fn audit_log_never_contains_context_content() {
     assert!(!log.contains("AUDIT-SHOULD-NOT-SEE"));
     assert!(log.contains("read context"));
 }
+
+#[test]
+fn context_update_cannot_copy_from_other_profiles_workspace() {
+    let e = Env::new("ctx-update-steal");
+    let (het, kir) = e.two_profiles();
+    let secret = kir.join("secret.md");
+    std::fs::write(&secret, "KIRTAN-FILE").unwrap();
+    let mine = het.join("mine.md");
+    std::fs::write(&mine, "MINE").unwrap();
+    e.start_session("Het", "ContextGuard");
+    let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", mine.to_str().unwrap()]));
+    let o = e.cg(&["context", "update", &id, "--file", secret.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    let shown = e.cg_ok(&["context", "show", &id]);
+    assert!(shown.contains("MINE") && !shown.contains("KIRTAN-FILE"));
+}
+
+#[test]
+fn context_cannot_be_copied_out_of_the_data_directory() {
+    let e = Env::new("ctx-datadir");
+    let (_het, kir) = e.two_profiles();
+    let f = kir.join("diary.md");
+    std::fs::write(&f, "KIRTAN-PRIVATE").unwrap();
+    e.set_login("kirtan-github");
+    e.start_session("Kirtan", "Personal");
+    let id = ctx_id_from(&e.cg_ok(&[
+        "context",
+        "add",
+        "--file",
+        f.to_str().unwrap(),
+        "--profile-scope",
+    ]));
+    e.cg_ok(&["session", "end"]);
+    let v: serde_json::Value = serde_json::from_str(&e.state()).unwrap();
+    let owner = v["contexts"][0]["owner_profile_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stored = e
+        .home
+        .join("profiles")
+        .join(owner)
+        .join("contexts")
+        .join(format!("{id}.txt"));
+
+    e.set_login("Cyberhet");
+    e.start_session("Het", "ContextGuard");
+    let o = e.cg(&["context", "add", "--file", stored.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert_eq!(e.cg_ok(&["context", "list"]).matches("ctx_").count(), 0);
+}
+
+#[test]
+fn removing_a_workspace_deletes_its_stored_context() {
+    let e = Env::new("ws-remove");
+    let (het, _) = e.two_profiles();
+    let f = het.join("notes.md");
+    std::fs::write(&f, "NOTES").unwrap();
+    e.start_session("Het", "ContextGuard");
+    let id = ctx_id_from(&e.cg_ok(&["context", "add", "--file", f.to_str().unwrap()]));
+    let v: serde_json::Value = serde_json::from_str(&e.state()).unwrap();
+    let owner = v["contexts"][0]["owner_profile_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stored = e
+        .home
+        .join("profiles")
+        .join(owner)
+        .join("contexts")
+        .join(format!("{id}.txt"));
+    assert!(stored.exists());
+    e.cg_ok(&["session", "end"]);
+    e.cg_ok(&[
+        "workspace",
+        "remove",
+        "ContextGuard",
+        "--confirm",
+        "ContextGuard",
+    ]);
+    assert!(!stored.exists(), "content must not be left behind");
+    assert!(f.exists(), "the user's own file is untouched");
+}
+
+#[test]
+fn firewall_events_hide_other_profiles_by_default() {
+    let e = Env::new("events");
+    e.two_profiles();
+    e.set_login("kirtan-github");
+    e.start_session("Kirtan", "Personal");
+    e.cg_ok(&["session", "end"]);
+    e.set_login("Cyberhet");
+    let mine = e.cg_ok(&["firewall", "events"]);
+    assert!(!mine.contains("Personal"), "{mine}");
+    let all_events = e.cg_ok(&["firewall", "events", "--all"]);
+    assert!(all_events.contains("Personal"), "{all_events}");
+}
+
+#[cfg(unix)]
+#[test]
+fn instruction_file_symlinks_are_refused() {
+    let e = Env::new("instr-symlink");
+    let (het, kir) = e.two_profiles();
+    let target = kir.join("private.md");
+    std::fs::write(&target, "KIRTAN-PRIVATE").unwrap();
+    std::os::unix::fs::symlink(&target, het.join("CLAUDE.md")).unwrap();
+    e.start_session("Het", "ContextGuard");
+    let o = e.cg(&[
+        "instructions",
+        "generate",
+        "--tool",
+        "claude",
+        "--write",
+        "--yes",
+    ]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(!all(&o).contains("KIRTAN-PRIVATE"));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "KIRTAN-PRIVATE");
+}

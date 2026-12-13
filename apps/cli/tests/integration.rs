@@ -323,6 +323,34 @@ fn claude_code_hook_blocks_wrong_identity_push() {
 }
 
 #[test]
+fn claude_code_hook_sees_through_shells_and_identity_overrides() {
+    let e = Env::new("claude-hook-evasion");
+    let (het, _) = e.two_profiles();
+    e.het_repo(&het);
+    e.start_session("Het", "ContextGuard");
+    e.set_login("kirtan-github");
+    for cmd in [
+        "bash -c \"git push origin main\"",
+        "nohup git push &",
+        "/usr/bin/git push",
+        "timeout 60 git -C . push",
+    ] {
+        let (_, out) = claude_hook(&e, &het, cmd);
+        assert!(out.contains("\"deny\""), "{cmd}: {out}");
+    }
+    e.set_login("Cyberhet");
+    for cmd in [
+        "GH_TOKEN=ghp_x git push",
+        "git -c credential.helper=store push",
+        "git config core.sshCommand 'ssh -i other'",
+        "ssh-add ~/.ssh/kirtan",
+    ] {
+        let (_, out) = claude_hook(&e, &het, cmd);
+        assert!(out.contains("\"deny\""), "{cmd}: {out}");
+    }
+}
+
+#[test]
 fn claude_plugin_script_passes_decision_through() {
     let e = Env::new("claude-script");
     let (het, _) = e.two_profiles();

@@ -356,3 +356,278 @@ fn existing_user_hooks_are_not_overwritten() {
         "#!/bin/sh\necho mine\n"
     );
 }
+
+// ---------- wrapper bypasses (each ran unchecked before) ----------
+
+#[test]
+fn guard_wrapper_checks_the_dash_c_repository() {
+    let (e, het) = setup();
+    e.git_ok(&het, &["config", "user.email", "wrong@example.com"]);
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    // Run from outside the repository and point git at it with -C.
+    let o = e.cg(&[
+        "guard",
+        "--",
+        "git",
+        "-C",
+        het.to_str().unwrap(),
+        "commit",
+        "--no-verify",
+        "-m",
+        "x",
+    ]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn guard_wrapper_refuses_identity_overrides_with_dash_c() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.cg_in(
+        &het,
+        &[
+            "guard",
+            "--",
+            "git",
+            "-c",
+            "user.email=kirtan@example.com",
+            "commit",
+            "--no-verify",
+            "-m",
+            "x",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn guard_wrapper_checks_the_author_flag() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.cg_in(
+        &het,
+        &[
+            "guard",
+            "--",
+            "git",
+            "commit",
+            "--no-verify",
+            "--author=Kirtan <kirtan@example.com>",
+            "-m",
+            "x",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(all(&o).contains("kirtan@example.com"));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn guard_wrapper_resolves_git_aliases() {
+    let (e, het) = setup();
+    e.git_ok(&het, &["config", "alias.ci", "commit"]);
+    e.git_ok(&het, &["config", "user.email", "wrong@example.com"]);
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e.cg_in(
+        &het,
+        &["guard", "--", "git", "ci", "--no-verify", "-m", "x"],
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 0);
+    // A shell alias that pushes cannot be verified at all.
+    e.git_ok(&het, &["config", "alias.ship", "!git push --no-verify"]);
+    let o = e.cg_in(&het, &["guard", "--", "git", "ship"]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+}
+
+#[test]
+fn guard_wrapper_checks_the_refspec_destination() {
+    let (e, het) = setup(); // policy: only `main` may be pushed
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    e.git_ok(&het, &["commit", "-m", "c1"]);
+    let o = e.cg_in(
+        &het,
+        &[
+            "guard",
+            "--",
+            "git",
+            "push",
+            "--no-verify",
+            "origin",
+            "main:release",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(
+        all(&o).contains("release not in allowed branches"),
+        "{}",
+        all(&o)
+    );
+}
+
+#[test]
+fn guard_wrapper_checks_authors_of_pushed_commits() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    // Committed with hooks skipped, under someone else's name.
+    let o = e
+        .command(
+            "git",
+            &["commit", "--no-verify", "-m", "theirs"],
+            Some(&het),
+        )
+        .env("GIT_AUTHOR_EMAIL", "kirtan@example.com")
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let o = e.cg_in(
+        &het,
+        &[
+            "guard",
+            "--",
+            "git",
+            "push",
+            "--no-verify",
+            "origin",
+            "main",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(all(&o).contains("Authors of pushed commits"), "{}", all(&o));
+}
+
+#[test]
+fn committer_identity_is_checked() {
+    let (e, het) = setup();
+    std::fs::write(het.join("a.txt"), "a").unwrap();
+    e.git_ok(&het, &["add", "a.txt"]);
+    let o = e
+        .command("git", &["commit", "-m", "x"], Some(&het))
+        .env("GIT_COMMITTER_EMAIL", "kirtan@example.com")
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    assert!(all(&o).contains("Committer email"), "{}", all(&o));
+    assert_eq!(commit_count(&e, &het), 0);
+}
+
+#[test]
+fn credential_helpers_are_resolved_in_git_order() {
+    let (e, het) = setup();
+    // gh only for github.com in the repo, but a global helper comes first.
+    e.git_ok(&het, &["config", "--unset", "credential.helper"]);
+    e.git_ok(
+        &het,
+        &[
+            "config",
+            "credential.https://github.com.helper",
+            "!gh auth git-credential",
+        ],
+    );
+    e.git_ok(
+        &e.root,
+        &["config", "--global", "credential.helper", "store"],
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(all(&o).contains("\"store\""), "{}", all(&o));
+    // What `gh auth setup-git` writes: an empty value resets the list first.
+    e.git_ok(
+        &het,
+        &[
+            "config",
+            "--unset-all",
+            "credential.https://github.com.helper",
+        ],
+    );
+    e.git_ok(
+        &het,
+        &["config", "credential.https://github.com.helper", ""],
+    );
+    e.git_ok(
+        &het,
+        &[
+            "config",
+            "--add",
+            "credential.https://github.com.helper",
+            "!gh auth git-credential",
+        ],
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert!(o.status.success(), "{}", all(&o));
+}
+
+#[test]
+fn ssh_check_uses_the_ssh_command_git_uses() {
+    let (e, het) = setup();
+    e.git_ok(
+        &het,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:Cyberhet/ContextGuard.git",
+        ],
+    );
+    // The default key belongs to Het; the key in core.sshCommand to Kirtan.
+    write_script(
+        &e.bin.join("ssh"),
+        "#!/bin/sh\ncase \"$*\" in *kirtan_key*) who=kirtan-github ;; *) who=Cyberhet ;; esac\necho \"Hi $who! You've successfully authenticated, but GitHub does not provide shell access.\" >&2\nexit 1\n",
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert!(o.status.success(), "{}", all(&o));
+    e.git_ok(
+        &het,
+        &["config", "core.sshCommand", "ssh -i ~/.ssh/kirtan_key"],
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3), "{}", all(&o));
+    assert!(
+        all(&o).contains("authenticates as kirtan-github"),
+        "{}",
+        all(&o)
+    );
+}
+
+#[test]
+fn tokens_in_any_url_scheme_are_redacted() {
+    let (e, het) = setup();
+    e.git_ok(
+        &het,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "http://kirtan:ghp_SECRET123@github.com/Cyberhet/ContextGuard.git",
+        ],
+    );
+    let o = e.cg_in(&het, &["git", "check", "--op", "push"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(!all(&o).contains("ghp_SECRET123"), "{}", all(&o));
+    let log = std::fs::read_to_string(e.home.join("audit.log")).unwrap();
+    assert!(!log.contains("ghp_SECRET123"));
+}
+
+#[test]
+fn hooks_are_not_installed_into_a_shared_hooks_path() {
+    let e = Env::new("git-hookspath");
+    let (het, _) = e.two_profiles();
+    e.git_ok(&het, &["init", "-q"]);
+    let shared = e.dir("shared-hooks");
+    e.git_ok(
+        &het,
+        &["config", "core.hooksPath", shared.to_str().unwrap()],
+    );
+    let o = e.cg_in(&het, &["git", "install-hooks"]);
+    assert_eq!(o.status.code(), Some(6), "{}", all(&o));
+    assert!(!shared.join("pre-push").exists());
+    assert!(!shared.join("pre-commit").exists());
+}

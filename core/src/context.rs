@@ -57,32 +57,7 @@ pub fn add(
             "title must be 1-200 printable characters".into(),
         ));
     }
-    let path = paths::canonical_file(new.file)?;
-    // Refuse to copy a file out of another profile's workspace.
-    if let Some(w) = state
-        .workspaces
-        .iter()
-        .find(|w| paths::is_within(&path, &w.path))
-    {
-        if w.owner_profile_id != profile_id {
-            return Err(CgError::Denied(
-                "that file is inside another profile's workspace".into(),
-            ));
-        }
-    }
-    let meta = std::fs::metadata(&path)?;
-    if meta.len() as usize > MAX_CONTEXT_BYTES {
-        return Err(CgError::InvalidInput(format!(
-            "file is larger than {} KiB",
-            MAX_CONTEXT_BYTES / 1024
-        )));
-    }
-    let bytes = std::fs::read(&path)?;
-    if std::str::from_utf8(&bytes).is_err() {
-        return Err(CgError::InvalidInput(
-            "context files must be UTF-8 text".into(),
-        ));
-    }
+    let (path, bytes) = read_source(store, state, &profile_id, new.file)?;
 
     let now = env.now;
     let item = ContextItem {
@@ -101,6 +76,59 @@ pub fn add(
     state.contexts.push(item.clone());
     store.save(state)?;
     Ok(item)
+}
+
+/// Read a file the user wants to register as `profile_id`'s context. Refuses
+/// files inside another profile's workspace and files in ContextGuard's own
+/// data directory (another profile's stored content), and anything that is
+/// not UTF-8 text under [`MAX_CONTEXT_BYTES`].
+fn read_source(
+    store: &Store,
+    state: &State,
+    profile_id: &str,
+    file: &str,
+) -> Result<(std::path::PathBuf, Vec<u8>)> {
+    let path = paths::canonical_file(file)?;
+    if let Some(w) = state
+        .workspaces
+        .iter()
+        .find(|w| paths::is_within(&path, &w.path))
+    {
+        if w.owner_profile_id != profile_id {
+            return Err(CgError::Denied(
+                "that file is inside another profile's workspace".into(),
+            ));
+        }
+    }
+    let data_dir = std::fs::canonicalize(store.dir()).unwrap_or_else(|_| store.dir().to_path_buf());
+    if paths::is_within(&path, &data_dir) {
+        return Err(CgError::Denied(
+            "files in ContextGuard's data directory cannot be registered as context".into(),
+        ));
+    }
+    let too_big = || {
+        CgError::InvalidInput(format!(
+            "file is larger than {} KiB",
+            MAX_CONTEXT_BYTES / 1024
+        ))
+    };
+    if std::fs::metadata(&path)?.len() > MAX_CONTEXT_BYTES as u64 {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(std::fs::File::open(&path)?, MAX_CONTEXT_BYTES as u64 + 1),
+        &mut bytes,
+    )?;
+    if bytes.len() > MAX_CONTEXT_BYTES {
+        return Err(too_big());
+    }
+    if std::str::from_utf8(&bytes).is_err() {
+        return Err(CgError::InvalidInput(
+            "context files must be UTF-8 text".into(),
+        ));
+    }
+    Ok((path, bytes))
 }
 
 /// Metadata of every item the session may see. Each item is checked by the firewall.
@@ -168,7 +196,7 @@ pub fn update_content(
     context_id: &str,
     file: &str,
 ) -> Result<()> {
-    firewall::enforce(
+    let (profile_id, _, _) = firewall::enforce(
         store,
         state,
         &AccessRequest {
@@ -179,13 +207,7 @@ pub fn update_content(
         },
         env,
     )?;
-    let path = paths::canonical_file(file)?;
-    let bytes = std::fs::read(&path)?;
-    if bytes.len() > MAX_CONTEXT_BYTES || std::str::from_utf8(&bytes).is_err() {
-        return Err(CgError::InvalidInput(
-            "file must be UTF-8 text under 1 MiB".into(),
-        ));
-    }
+    let (_path, bytes) = read_source(store, state, &profile_id, file)?;
     let item = state
         .contexts
         .iter_mut()

@@ -51,7 +51,11 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   const key = `${tab.url}|${tab.title ?? ""}`;
   if (lastEvaluated.get(tabId) === key) return;
   lastEvaluated.set(tabId, key);
-  void evaluate(tabId, tab.url, tab.title ?? "");
+  evaluate(tabId, tab.url, tab.title ?? "").catch((e) => {
+    // The tab may have closed mid-check; allow a retry on the next update.
+    lastEvaluated.delete(tabId);
+    console.warn("ContextGuard: tab check failed", e);
+  });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -68,6 +72,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse): boolean => {
     .then(async (tab) => {
       if (tab.url) await evaluate(msg.tabId, tab.url, tab.title ?? "");
     })
+    .catch((e) => console.warn("ContextGuard: re-check failed", e))
     .finally(() => sendResponse(true));
   return true; // keep the channel open for the async response
 });

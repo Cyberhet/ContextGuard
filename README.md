@@ -109,12 +109,12 @@ Git commit identity and GitHub authentication are different things. ContextGuard
 |---|---|
 | Repository is registered and owned by the active profile | canonical repo root inside a registered workspace |
 | GitHub account | `gh api user` must equal the workspace owner's account |
-| Commit author | `GIT_AUTHOR_EMAIL` or `user.email` must equal the workspace policy |
+| Commit author and committer | the identity Git itself would record (`git var`: environment, `author.*`/`committer.*`, `user.*`, `--author`, `--amend`) must equal the workspace policy |
 | Remote | normalized remote (or `pushurl`) must be in the workspace's allowed list |
-| Push credentials (HTTPS) | the first credential helper must be `gh auth git-credential`, so the verified gh account is what pushes. Any other helper is denied because ContextGuard can't see which account it uses |
-| Push credentials (SSH) | `ssh -T git@github.com` must greet the expected account; deploy keys are denied |
-| Branch | pushed branches must be in the allowed list, if one is set |
-| Authors of pushed commits | every commit in the pushed range must have the expected author email |
+| Push credentials (HTTPS) | the first credential helper Git would ask for this URL (resolved like Git: every config scope in order, URL-specific patterns, empty values reset the list) must be exactly `gh auth git-credential`, so the verified gh account is what pushes. Any other helper is denied because ContextGuard can't see which account it uses |
+| Push credentials (SSH) | the same ssh command Git runs (`GIT_SSH_COMMAND`, `core.sshCommand`, `GIT_SSH`, port and user from the URL) with `-T` must greet the expected account; deploy keys and non-OpenSSH programs are denied |
+| Branch | pushed branches (the destination of every refspec) must be in the allowed list, if one is set |
+| Authors of pushed commits | every commit in the pushed range must have the expected author and committer email |
 | Tokens in remote URLs | denied, and redacted from all output and logs |
 
 ## Install
@@ -164,11 +164,12 @@ cg session status|end
 cg context add --file F [--title T] [--kind K] [--profile-scope] [--read-only] [--allow-browser]
 cg context list|show <id>|update <id> --file F|delete <id>
 cg firewall check [--context ID --dest cli|browser|instruction-file]
-cg firewall events [--limit N]
+cg firewall events [--limit N] [--all]     your profile's events (--all: every profile)
 cg chat register|list|assign|check|organize
 cg git check [--op commit|push|fetch|pull|pr] [--json]
 cg git status | install-hooks
-cg guard -- <git|gh> ...                  check, then run (checks commit/push/fetch/pull, gh pr create)
+cg guard -- <git|gh> ...                  check, then run (commit/push/fetch/pull incl. -C, aliases,
+                                          refspecs and --author; gh pr create/merge)
 cg instructions generate --tool generic|claude|codex [--write [--yes]]
 cg native install --extension-id ID [--browser chrome|chromium]
 cg agent-hook claude-code                 used by the Claude Code plugin
@@ -186,9 +187,12 @@ Exit codes: `0` ok · `1` I/O · `2` invalid input · `3` **denied** · `4` iden
 ```
 
 Before Claude runs a Bash command containing `git commit`, `git push`, `git fetch`,
-`git pull` or `gh pr create`, the hook runs the Git guard and denies the tool call with
-the reason if anything is wrong. Commands that switch identity (`gh auth switch`,
-`git config user.email ...`) are always denied. See
+`git pull`, `gh pr create` or `gh pr merge` (also inside `bash -c`, `env`, `nohup`,
+`timeout`, `xargs`, subshells, Git aliases and with absolute paths), the hook runs the Git
+guard and denies the tool call with the reason if anything is wrong. Commands that switch
+identity are always denied: `gh auth switch/login/...`, identity-related `git config` writes
+(`user.*`, `credential.*`, `core.sshCommand`, `http.*`, ...), `git -c` overrides of those,
+`GH_TOKEN=...`/`GIT_AUTHOR_EMAIL=...`/`GIT_SSH_COMMAND=...` prefixes or exports, and `ssh-add`. See
 [integrations/claude_code](integrations/claude_code/README.md).
 
 ## Browser extension
@@ -247,14 +251,21 @@ GitHub identity identifies an account, not the person at the keyboard.
   `cg guard -- git push` or the Claude Code plugin for checks that run before Git.
 - **`git fetch` and `git pull` have no client-side hook.** They are only checked through
   `cg guard` and the Claude Code plugin.
-- **HTTPS pushes are only verified when gh is the credential helper.** Other helpers
-  (macOS Keychain, Git Credential Manager, `store`) are denied rather than guessed.
+- **HTTPS pushes are only verified when gh is the first credential helper** for the
+  remote's URL, and only for the host gh is signed in to (`github.com`, or `GH_HOST`).
+  Other helpers (macOS Keychain, Git Credential Manager, `store`) are denied rather than
+  guessed. `gh auth setup-git` writes the right configuration.
+- **`cg guard` refuses what it cannot verify from the command line:** `--git-dir` /
+  `--work-tree`, `git -c` identity overrides, wildcard refspecs, `push --mirror`, and shell
+  aliases that push or commit. Run those through the Git hooks instead.
+- **`cg git install-hooks` refuses a shared `core.hooksPath`** outside the repository,
+  because ContextGuard's hooks would then run for every repository using that folder.
 - **SSH verification contacts GitHub** (`ssh -T`) on each check.
 - **Identity checks call `gh api user`**, which makes one request to GitHub (typically a
   few hundred milliseconds with the real gh).
 - **macOS has been tested on one machine only:** macOS 27.2.1 on Apple silicon (arm64). The
-  format and lint checks, all 91 Rust tests, the release build, the extension unit tests, the
-  demo script and the end-to-end test in headless Google Chrome 158 passed there. These use a
+  format and lint checks, all Rust tests, the release build, the extension unit tests, the
+  demo script and the end-to-end test in headless Google Chrome passed there. These use a
   fake `gh`; Intel Macs are untested.
 - **Windows is untested.** Builds are not tested and native-host registration on Windows (registry key) is not automated.
   File permission hardening is Unix-only.
@@ -262,8 +273,9 @@ GitHub identity identifies an account, not the person at the keyboard.
   ↔ native host path is tested in headless Chrome against a stand-in page.
   claude.ai and chatgpt.com may change their URL formats.
 - **No encryption at rest.** Data is stored with `0600`/`0700` permissions only.
-- **The Claude Code hook parses command lines on a best-effort basis.** A push hidden in a
-  script or alias is not seen by the hook, though the Git hooks still apply.
+- **The Claude Code hook parses command lines on a best-effort basis.** It sees through
+  common wrappers, shells and Git aliases, but a push hidden in a script file is not seen by
+  the hook. The Git hooks still apply.
 - Chat classification only uses titles you can see in the tab and projects you created. It
   never auto-assigns.
 
@@ -272,7 +284,7 @@ GitHub identity identifies an account, not the person at the keyboard.
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all                        # 91 Rust tests (unit + integration + adversarial)
+cargo test --all                        # 119 Rust tests (unit + integration + adversarial)
 cd extension && npm test                # TypeScript build + unit tests
 CHROME_PATH=/path/to/chrome npm run e2e # optional: real Chrome + native host
 ```

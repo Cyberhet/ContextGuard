@@ -161,6 +161,8 @@ fn handle_inner(ext_id: &str, msg: &Value) -> Result<Value> {
         .and_then(Value::as_str)
         .ok_or_else(|| CgError::InvalidInput("missing message type".into()))?;
 
+    // Ask gh first: it can take a while and must not hold the state lock.
+    let identity = GhCli.current();
     let (store, mut state) = Store::open_default()?;
     if !state.allowed_extension_ids.iter().any(|a| a == ext_id) {
         store.audit().record(
@@ -174,7 +176,6 @@ fn handle_inner(ext_id: &str, msg: &Value) -> Result<Value> {
             "this extension is not registered with ContextGuard (run `cg native install`)".into(),
         ));
     }
-    let identity = GhCli.current();
     let os_uid = paths::current_uid();
     let now = time::now();
     let env = Environment {
@@ -450,9 +451,9 @@ pub fn install(extension_id: &str, browser: &str) -> Result<()> {
     });
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{HOST_NAME}.json"));
-    std::fs::write(
+    contextguard_core::storage::write_private_atomic(
         &path,
-        serde_json::to_vec_pretty(&manifest).map_err(|e| CgError::Io(e.to_string()))?,
+        &serde_json::to_vec_pretty(&manifest).map_err(|e| CgError::Io(e.to_string()))?,
     )?;
 
     let (store, mut state) = Store::open_default()?;

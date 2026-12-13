@@ -11,6 +11,7 @@ pub mod context;
 pub mod diff;
 pub mod error;
 pub mod firewall;
+pub mod git_cmd;
 pub mod git_guard;
 pub mod identity;
 pub mod ids;

@@ -33,6 +33,19 @@ jobs:
       - run: cargo test --all
       - run: cargo build --release
 
+  msrv:
+    name: Rust 1.89 (minimum supported)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+      - name: Configure git for tests
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+      - run: cargo build --all-targets
+      - run: cargo test --all
+
   extension:
     runs-on: ubuntu-latest
     defaults:

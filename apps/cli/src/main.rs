@@ -12,6 +12,7 @@ use contextguard_core::audit::Level;
 use contextguard_core::firewall::{
     self, AccessRequest, Decision, Destination, Environment, Operation, Resource,
 };
+use contextguard_core::git_cmd;
 use contextguard_core::git_guard::{self, GitOp, GitReport, GitRequest};
 use contextguard_core::identity::{GhCli, IdentityProvider, IdentityStatus};
 use contextguard_core::model::{
@@ -252,10 +253,13 @@ enum FirewallCmd {
         #[arg(long, default_value = "cli")]
         dest: String,
     },
-    /// Show recent security events
+    /// Show recent security events of your profile
     Events {
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Include events of every profile on this machine
+        #[arg(long)]
+        all: bool,
     },
 }
 
@@ -680,10 +684,16 @@ fn workspace_cmd(c: WorkspaceCmd) -> Result<u8> {
                     "confirmation did not match; nothing removed".into(),
                 ));
             }
-            workspaces::remove(&mut state, &w.id)?;
+            let removed = workspaces::remove(&mut state, &w.id)?;
             store.save(&state)?;
+            // Registered content of this workspace goes with it.
+            for (profile_id, ctx_id) in removed {
+                if let Ok(path) = store.context_path(&profile_id, &ctx_id) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
             println!(
-                "Removed workspace {} (files on disk were not touched)",
+                "Removed workspace {} and its registered context (your project files were not touched)",
                 w.name
             );
         }
@@ -1062,8 +1072,26 @@ fn firewall_cmd(c: FirewallCmd) -> Result<u8> {
                 }
             }
         }
-        FirewallCmd::Events { limit } => {
-            let (events, bad) = store.audit().recent(limit)?;
+        FirewallCmd::Events { limit, all } => {
+            // Other profiles' events stay hidden unless asked for: they name
+            // their workspaces, chats and denials.
+            let mine = if all {
+                None
+            } else {
+                let facts = Facts::gather();
+                Some(profiles::current(&state, &facts.identity)?.id.clone())
+            };
+            let (events, bad) = store.audit().recent(if all { limit } else { 10_000 })?;
+            let mut events: Vec<_> = events
+                .into_iter()
+                .filter(|e| match (&mine, &e.profile_id) {
+                    (None, _) => true,
+                    (Some(m), Some(p)) => m == p,
+                    (Some(_), None) => true, // machine-wide events (installs, rejected extensions)
+                })
+                .collect();
+            let skip = events.len().saturating_sub(limit);
+            let events = events.split_off(skip);
             for e in &events {
                 let lvl = match e.level {
                     Level::Info => ui::dim("info ", false),
@@ -1355,8 +1383,8 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
         }
         GitCmd::Check { op, remote, json } => {
             let op = GitOp::parse(&op)?;
-            let (store, mut state) = Store::open_default()?;
             let facts = Facts::gather();
+            let (store, mut state) = Store::open_default()?;
             let cwd = std::env::current_dir()?;
             let report = git_guard::check(
                 &store,
@@ -1368,6 +1396,7 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
                     remote: remote.as_deref(),
                     remote_url: None,
                     refs: &[],
+                    author_override: None,
                     destination: Destination::Cli,
                 },
             )?;
@@ -1383,8 +1412,8 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
             Ok(if report.allowed { 0 } else { 3 })
         }
         GitCmd::Status => {
-            let (store, mut state) = Store::open_default()?;
             let facts = Facts::gather();
+            let (store, mut state) = Store::open_default()?;
             let cwd = std::env::current_dir()?;
             for op in [GitOp::Commit, GitOp::Push] {
                 let r = git_guard::check(
@@ -1397,6 +1426,7 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
                         remote: None,
                         remote_url: None,
                         refs: &[],
+                        author_override: None,
                         destination: Destination::Cli,
                     },
                 )?;
@@ -1440,8 +1470,8 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
             };
             let cwd = std::env::current_dir()?;
             // Any error here blocks the Git operation (fail closed).
-            let (store, mut state) = Store::open_default()?;
             let facts = Facts::gather();
+            let (store, mut state) = Store::open_default()?;
             let report = git_guard::check(
                 &store,
                 &mut state,
@@ -1452,6 +1482,7 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
                     remote: remote.as_deref(),
                     remote_url: url.as_deref(),
                     refs: &refs,
+                    author_override: None,
                     destination: Destination::GitHook,
                 },
             )?;
@@ -1474,17 +1505,23 @@ fn git_cmd(c: GitCmd) -> Result<u8> {
 
 fn guard_cmd(command: Vec<String>) -> Result<u8> {
     let program = command.first().map(String::as_str).unwrap_or("");
-    let rest: Vec<&str> = command.iter().skip(1).map(String::as_str).collect();
-    let op = match program {
-        "git" => match rest.iter().find(|a| !a.starts_with('-')) {
-            Some(&"commit") => Some(GitOp::Commit),
-            Some(&"push") => Some(GitOp::Push),
-            Some(&"fetch") => Some(GitOp::Fetch),
-            Some(&"pull") => Some(GitOp::Pull),
-            _ => None,
-        },
-        "gh" => match (rest.first(), rest.get(1)) {
-            (Some(&"pr"), Some(&"create")) => Some(GitOp::PullRequest),
+    let rest: Vec<String> = command.iter().skip(1).cloned().collect();
+    let cwd = std::env::current_dir()?;
+    let planned = match program {
+        // Global options, aliases, refspecs and --author are all taken into
+        // account; anything that cannot be verified is refused.
+        "git" => git_cmd::plan(&cwd, &rest)?,
+        "gh" => match (
+            rest.first().map(String::as_str),
+            rest.get(1).map(String::as_str),
+        ) {
+            (Some("pr"), Some("create" | "merge")) => Some(git_cmd::Planned {
+                op: GitOp::PullRequest,
+                dir: cwd.clone(),
+                remote: None,
+                refs: Vec::new(),
+                author_override: None,
+            }),
             _ => None,
         },
         _ => {
@@ -1493,30 +1530,20 @@ fn guard_cmd(command: Vec<String>) -> Result<u8> {
             ))
         }
     };
-    if let Some(op) = op {
-        // Remote: first positional argument after the subcommand, if any.
-        let remote = if program == "git" && op != GitOp::Commit {
-            let sub = rest.iter().position(|a| !a.starts_with('-')).unwrap_or(0);
-            rest.iter()
-                .skip(sub + 1)
-                .find(|a| !a.starts_with('-'))
-                .map(|s| s.to_string())
-        } else {
-            None
-        };
-        let (store, mut state) = Store::open_default()?;
+    if let Some(p) = planned {
         let facts = Facts::gather();
-        let cwd = std::env::current_dir()?;
+        let (store, mut state) = Store::open_default()?;
         let report = git_guard::check(
             &store,
             &mut state,
             &facts.env(),
             &GitRequest {
-                repo_dir: &cwd,
-                op,
-                remote: remote.as_deref(),
+                repo_dir: &p.dir,
+                op: p.op,
+                remote: p.remote.as_deref(),
                 remote_url: None,
-                refs: &[],
+                refs: &p.refs,
+                author_override: p.author_override.as_deref(),
                 destination: Destination::Cli,
             },
         )?;

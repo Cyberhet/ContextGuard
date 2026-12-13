@@ -91,7 +91,10 @@ pub fn containing<'a>(state: &'a State, dir: &Path) -> Option<&'a Workspace> {
         .find(|w| paths::is_within(&canon, &w.path))
 }
 
-pub fn remove(state: &mut State, ws_id: &str) -> Result<()> {
+/// Remove a workspace and what it owns from the state. Returns the
+/// (profile id, context id) pairs whose stored content the caller must
+/// delete after saving.
+pub fn remove(state: &mut State, ws_id: &str) -> Result<Vec<(String, String)>> {
     if state
         .active_session()
         .is_some_and(|s| s.workspace_id == ws_id && s.status == crate::model::SessionStatus::Active)
@@ -100,19 +103,44 @@ pub fn remove(state: &mut State, ws_id: &str) -> Result<()> {
             "the active session uses this workspace; run `cg session end` first".into(),
         ));
     }
+    let project_ids: Vec<String> = state
+        .projects
+        .iter()
+        .filter(|p| p.workspace_id == ws_id)
+        .map(|p| p.id.clone())
+        .collect();
     state.projects.retain(|p| p.workspace_id != ws_id);
-    state
+    let in_ws = |c: &crate::model::ContextItem| {
+        c.workspace_id.as_deref() == Some(ws_id)
+            || c.project_id
+                .as_ref()
+                .is_some_and(|p| project_ids.contains(p))
+    };
+    let removed: Vec<(String, String)> = state
         .contexts
-        .retain(|c| c.workspace_id.as_deref() != Some(ws_id));
+        .iter()
+        .filter(|c| in_ws(c))
+        .map(|c| (c.owner_profile_id.clone(), c.id.clone()))
+        .collect();
+    state.contexts.retain(|c| !in_ws(c));
     for c in state.chats.iter_mut() {
         if c.workspace_id.as_deref() == Some(ws_id) {
             c.workspace_id = None;
             c.project_id = None;
             c.classification = Classification::Unassigned;
         }
+        if c.suggested_project_id
+            .as_ref()
+            .is_some_and(|p| project_ids.contains(p))
+        {
+            c.suggested_project_id = None;
+            if c.classification == Classification::Suggested {
+                c.classification = Classification::Unassigned;
+            }
+        }
     }
     state.workspaces.retain(|w| w.id != ws_id);
-    Ok(())
+    Ok(removed)
 }
 
 pub fn set_git_policy(state: &mut State, ws_id: &str, policy: GitPolicy) -> Result<()> {

@@ -23,10 +23,15 @@
 | Threat | Mitigation | Test |
 |---|---|---|
 | Push/commit as the wrong GitHub account | Git guard compares gh account, credential helper / SSH key account, author email and pushed commit authors to the workspace owner | `apps/cli/tests/git_guard.rs` |
-| Agent switches identity to get past an error | Claude Code hook denies `gh auth switch/login/...` and identity-related `git config` writes | `claude_code_hook_blocks_wrong_identity_push` |
+| Agent switches identity to get past an error | Claude Code hook denies `gh auth switch/login/...`, identity-related `git config` writes, `git -c` overrides, token/author/SSH environment prefixes and `ssh-add` | `claude_code_hook_blocks_wrong_identity_push`, `claude_code_hook_sees_through_shells_and_identity_overrides` |
+| Agent hides a push in a wrapper | Hook looks through `bash -c`, `env`, `nohup`, `timeout`, `xargs`, subshells, absolute paths, `-C` and Git aliases | `sees_through_wrappers_and_shells` |
+| Wrapper bypass with Git options | `cg guard` resolves `-C`, aliases, refspec destinations, `--author`/`--amend` and checks pushed commits itself; refuses `-c` identity overrides and `--git-dir` | `guard_wrapper_*` |
+| Wrong credentials win despite gh being configured | Credential helpers resolved exactly as Git does (scope order, URL patterns, empty reset); SSH checked with the command Git uses (`core.sshCommand`, `GIT_SSH_COMMAND`) | `credential_helpers_are_resolved_in_git_order`, `ssh_check_uses_the_ssh_command_git_uses` |
+| Other person's identity as committer | Committer email checked for commits and for every pushed commit | `committer_identity_is_checked` |
 | Identity changes mid-session | Session suspended; does not revive when switching back | `identity_change_suspends_session_and_blocks_context` |
 | Profile A reads/edits/deletes B's context | Firewall check 7 (owner) on every operation; listing filtered through the firewall | `profile_a_cannot_read_profile_b_context` |
-| Copying B's files into A's context | Source file inside another profile's workspace is refused | `cannot_copy_file_from_other_profiles_workspace` |
+| Copying B's files into A's context | Source file inside another profile's workspace, or inside ContextGuard's data directory, is refused on add and on update | `cannot_copy_file_from_other_profiles_workspace`, `context_update_cannot_copy_from_other_profiles_workspace`, `context_cannot_be_copied_out_of_the_data_directory` |
+| Symlinked instruction file in a cloned repo | `CLAUDE.md`/`AGENTS.md` symlinks are refused; writes go through an exclusively created temp file | `instruction_file_symlinks_are_refused` |
 | Project confusion inside one profile | Workspace-scoped items only readable in a session for that workspace | `workspace_context_does_not_leak_to_other_workspace` |
 | Claiming another profile's folder | Canonical paths, no overlapping workspaces across profiles, symlinks resolved | `workspaces_cannot_overlap_across_profiles`, `symlink_into_other_workspace_is_resolved` |
 | Path traversal via names or IDs | Names restricted to `[A-Za-z0-9_-]`; storage paths built from validated generated IDs only | `path_traversal_names_rejected`, `context_path_rejects_tampered_ids` |
@@ -35,7 +40,8 @@
 | Lost updates from concurrent commands | Exclusive file lock around load/modify/save; atomic rename | `concurrent_commands_do_not_lose_writes` |
 | Malicious native messages | Size limit, strict JSON shape, unknown types/fields rejected, extension allow-list, no shell, no file access, names from the browser ignored | `native_host_rejects_*` |
 | Chat reassignment through the extension | `assign_chat` goes through the firewall with destination Browser | `native_host_status_and_chat_flow` |
-| Token leakage | Tokens never read or stored; credentials in remote URLs are denied and redacted | `token_in_remote_url_is_blocked_and_redacted` |
+| Token leakage | Tokens never read or stored; credentials in remote URLs (any scheme) are denied and redacted | `token_in_remote_url_is_blocked_and_redacted`, `tokens_in_any_url_scheme_are_redacted` |
+| Unchecked commits in large pushes | Git output is never silently cut: output over the limit fails the check | `process` unit tests |
 
 ## Out of scope (by design)
 

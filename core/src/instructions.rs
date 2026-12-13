@@ -130,6 +130,7 @@ pub fn plan(store: &Store, state: &mut State, env: &Environment, tool: Tool) -> 
     block.push('\n');
 
     let path = ws.path.join(tool.file_name());
+    refuse_symlink(&path)?;
     let current = match std::fs::read_to_string(&path) {
         Ok(s) => Some(s),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -177,15 +178,45 @@ pub fn apply(plan: &Plan) -> Result<()> {
             plan.path.display()
         )));
     }
-    let meta = std::fs::symlink_metadata(&plan.path);
-    if meta.is_ok_and(|m| m.file_type().is_symlink()) {
+    refuse_symlink(&plan.path)?;
+    // A fresh, exclusively created temp file: a planted file or symlink with a
+    // predictable name cannot redirect the write.
+    let dir = plan
+        .path
+        .parent()
+        .ok_or_else(|| CgError::Io("instruction file has no parent directory".into()))?;
+    let tmp = dir.join(format!(
+        ".{}.cg-{}",
+        plan.path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("md"),
+        crate::ids::new_id("tmp")?
+    ));
+    let result = (|| -> Result<()> {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        std::io::Write::write_all(&mut f, plan.proposed.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, &plan.path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Instruction files are read and written in place; a symlink could expose or
+/// overwrite a file outside the workspace (a cloned repository may ship one).
+fn refuse_symlink(path: &std::path::Path) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(CgError::Denied(format!(
-            "{} is a symlink; refusing to write through it",
-            plan.path.display()
+            "{} is a symlink; refusing to read or write through it",
+            path.display()
         )));
     }
-    let tmp = plan.path.with_extension("md.cg-tmp");
-    std::fs::write(&tmp, &plan.proposed)?;
-    std::fs::rename(&tmp, &plan.path)?;
     Ok(())
 }
