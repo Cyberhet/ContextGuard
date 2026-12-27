@@ -306,6 +306,12 @@ GitHub identity identifies an account, not the person at the keyboard.
 - **The Claude Code hook parses command lines on a best-effort basis.** It sees through
   common wrappers, shells and Git aliases, but a push hidden in a script file is not seen by
   the hook. The Git hooks still apply.
+- **The Claude Code hook does not look at every Git route.** In testing, these were not checked
+  by the hook: `git send-pack`, `git remote add` / `git remote set-url`, `git merge`, `git cherry-pick`
+  and `git rebase` (they can create commits without the commit-time identity check; a later push still
+  checks the authors and committers of pushed commits), `gh release create` and `gh api` write calls.
+  Quoted or computed command names (`g"it" push`, `$(echo git) push`) are not recognized either.
+  The Git hooks still apply to pushes, unless `--no-verify` is used.
 - Chat classification only uses titles you can see in the tab and projects you created. It
   never auto-assigns.
 
