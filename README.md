@@ -314,7 +314,7 @@ GitHub identity identifies an account, not the person at the keyboard.
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all                        # 125 Rust tests (unit + integration + adversarial)
+cargo test --all                        # 128 Rust tests (unit + integration + adversarial)
 cd extension && npm test                # TypeScript build + unit tests
 CHROME_PATH=/path/to/chrome npm run e2e # optional: real Chrome + native host
 ```
